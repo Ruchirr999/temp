@@ -499,3 +499,87 @@ def test_board_accepts_negative_world_coordinates(server_ctx):
     assert do('redo')['board']['ink']==[stroke]
     status,_,js=_dispatch(handler,'GET','/canvas-camera.js')
     assert status==200
+
+
+def test_image_note_preview_and_save(server_ctx,monkeypatch):
+    import base64
+    from lecture_planner.image_notes import ImageNoteDraft
+    import lecture_planner.provider as provider
+    _,runs=server_ctx
+    run='legacy-run-1'
+    raw=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR0cAAAAASUVORK5CYII=')
+    calls=[]
+    class FakeGemini:
+        def __init__(self,model):
+            calls.append(('model',model))
+        def generate(self,prompt,schema,**kwargs):
+            calls.append(('generate',schema,kwargs['attachment'],prompt))
+            return ImageNoteDraft(status='ready',title='Derivative from image',
+                body_markdown='## Formula\n$$\\frac{d}{dx}x^2=2x$$',
+                uncertainties=['A small handwritten label is unclear.'])
+        def close(self):
+            calls.append(('close',))
+    monkeypatch.setenv('GEMINI_API_KEY','mock-key-not-used')
+    monkeypatch.setenv('GEMINI_MODEL','mock-vision')
+    monkeypatch.setattr(provider,'Gemini',FakeGemini)
+    handler=make_handler(runs,JobManager(runs),use_llm=True)
+    payload=dict(run_id=run,mime_type='image/png',data=base64.b64encode(raw).decode(),instruction='Explain the derivation.')
+    original=(runs/run/'result.json').read_bytes()
+    status,_,reply=_dispatch(handler,'POST','/api/note-image',payload)
+    assert status==200,reply
+    assert calls[0]==('model','mock-vision')
+    assert calls[1][1] is ImageNoteDraft and calls[1][2]==('image/png',raw)
+    assert 'Explain the derivation.' in calls[1][3]
+    assert calls[2]==('close',)
+    assert reply['draft']['title']=='Derivative from image'
+    assert not (runs/run/'notebook.json').exists()
+    note=reply['draft']
+    status,_,saved=_dispatch(handler,'POST','/api/board',dict(run_id=run,version=0,action='add',
+        title=note['title'],body=note['body_markdown'],bounds=dict(x=-200,y=125,width=460,height=320)))
+    assert status==200,saved
+    _,_,data=_dispatch(handler,'GET','/api/runs/'+run)
+    assert data['visible'][-1]['elements'][0]['body_markdown']==note['body_markdown']
+    assert data['visible'][-1]['title']==note['title']
+    assert data['visible'][-1]['evidence_ids']==[]
+    assert payload['data'] not in (runs/run/'notebook.json').read_text()
+    assert (runs/run/'result.json').read_bytes()==original
+
+
+def test_image_note_validates_before_provider(server_ctx,monkeypatch):
+    import base64
+    from lecture_planner.image_notes import MAX_IMAGE_BYTES
+    handler,runs=server_ctx
+    p={'run_id':'legacy-run-1','mime_type':'image/png',
+        'data':base64.b64encode(b'\x89PNG\r\n\x1a\nvalid signature').decode()}
+    for invalid in ({'mime_type':'image/svg+xml'},{'data':'!!!!'},
+                    {'data':base64.b64encode(b'not png').decode()},{'instruction':'x'*2001},
+                    {'data':'A'*(((MAX_IMAGE_BYTES+2)//3)*4+4)}):
+        status,_,reply=_dispatch(handler,'POST','/api/note-image',{**p,**invalid})
+        assert status==400,reply
+    assert _dispatch(handler,'POST','/api/note-image',{**p,'run_id':'../other'})[0]==404
+    assert _dispatch(handler,'POST','/api/note-image',p)[0]==503
+    assert not (runs/'legacy-run-1'/'notebook.json').exists()
+
+
+def test_image_note_provider_error_and_unreadable(server_ctx,monkeypatch):
+    import base64
+    import lecture_planner.provider as provider
+    from lecture_planner.image_notes import ImageNoteDraft
+    _,runs=server_ctx
+    class FakeGemini:
+        code=429
+        def __init__(self,model):pass
+        def generate(self,*args,**kwargs):
+            if self.code:
+                e=RuntimeError('secret provider details');e.code=self.code;raise e
+            return ImageNoteDraft(status='unreadable',title='',body_markdown='',uncertainties=['Blurry'])
+        def close(self):pass
+    monkeypatch.setattr(provider,'Gemini',FakeGemini)
+    monkeypatch.setenv('GEMINI_API_KEY','mock-key')
+    handler=make_handler(runs,JobManager(runs),use_llm=True)
+    payload=dict(run_id='legacy-run-1',mime_type='image/jpeg',data=base64.b64encode(b'\xff\xd8\xffmock').decode())
+    status,_,reply=_dispatch(handler,'POST','/api/note-image',payload)
+    assert status==429 and 'quota' in reply['error'] and 'secret' not in reply['error']
+    FakeGemini.code=None
+    status,_,reply=_dispatch(handler,'POST','/api/note-image',payload)
+    assert status==422 and 'clearer' in reply['error']

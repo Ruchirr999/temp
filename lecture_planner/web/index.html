@@ -704,6 +704,25 @@
     .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 12px 0 0; }
     .settings-row label { font-size: 13px; }
     .settings-row select { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+    #compose { width:min(620px,94vw); padding:22px; }
+    #compose .note-editor-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    #compose .note-editor-heading h2 { font-size:19px; margin:0; letter-spacing:-.02em; }
+    #compose .note-image { border:1px solid var(--border); border-radius:12px; margin:4px 0 15px; padding:12px; background:var(--surface-2); }
+    #compose .note-image-head { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:650; }
+    #compose .note-image-head svg { color:var(--accent); }
+    #compose .note-image p { margin:6px 0 10px; color:var(--muted); font-size:12px; line-height:1.45; }
+    #compose .note-image-drop { border:1px dashed var(--border); border-radius:9px; padding:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--surface); }
+    #compose .note-image-drop.drag-over { border-color:var(--accent); background:var(--accent-soft); }
+    #compose .note-image-preview { display:flex; align-items:center; gap:12px; margin:10px 0; }
+    #noteImageThumb { max-width:130px; max-height:105px; border:1px solid var(--border); border-radius:8px; object-fit:contain; background:white; }
+    #noteImageName { display:block; overflow-wrap:anywhere; font-size:12px; font-weight:600; }
+    #noteImageSize { display:block; color:var(--muted); font-size:11px; margin-top:5px; }
+    #compose .note-image-meta { flex:1; min-width:0; }
+    #compose #noteImageInstruction { margin:8px 0; padding:9px; font-size:12px; resize:vertical; }
+    #noteImageStatus { font-size:12px; margin-top:8px; color:var(--muted); overflow-wrap:anywhere; line-height:1.45; }
+    #noteImageStatus.error { color:var(--danger); }
+    #compose .note-image-actions { display:flex; gap:8px; align-items:center; justify-content:flex-end; }
+    #compose .note-image-actions button { min-height:36px; }
     .auth-panel { width: min(420px,94vw); padding: 28px; }
     .auth-form { display: grid; gap: 12px; }
     .auth-form .brand-mark { width: 44px; height: 44px; border-radius: 12px; }
@@ -860,7 +879,29 @@
       </div>
       <span id="saveState" role="status"></span>
     </div>
-    <dialog id="compose"><strong>Note editor</strong><input id="cardName" placeholder="Note title">
+    <dialog id="compose" aria-labelledby="noteEditorTitle">
+      <div class="note-editor-heading"><h2 id="noteEditorTitle">New note</h2><button class="btn btn-icon" id="closeNoteEditor" data-icon="close" aria-label="Close note editor" title="Close note editor"></button></div>
+      <input id="cardName" placeholder="Note title" aria-label="Note title">
+      <section class="note-image" id="noteImageSection" aria-label="Create a note from an image">
+        <div class="note-image-head"><span data-icon="image"></span> Create from an image</div>
+        <p>Upload, drop or paste a screenshot, handwritten note, or diagram. Gemini can turn it into an editable study note.</p>
+        <div class="note-image-drop" id="noteImageDrop">
+          <button type="button" class="btn btn-outline" id="chooseNoteImage" data-icon="attach">Choose image</button>
+          <span style="font-size:11px;color:var(--muted)">PNG, JPEG, WebP · up to 8 MB</span>
+          <input type="file" id="noteImageInput" accept="image/png,image/jpeg,image/webp" hidden>
+        </div>
+        <div class="note-image-preview" id="noteImagePreview" hidden>
+          <img id="noteImageThumb" alt="Attached image preview">
+          <div class="note-image-meta"><span id="noteImageName"></span><span id="noteImageSize"></span></div>
+          <button type="button" class="btn btn-icon" id="removeNoteImage" data-icon="close" title="Remove image" aria-label="Remove image"></button>
+        </div>
+        <div id="noteImageOptions" hidden>
+          <textarea id="noteImageInstruction" rows="2" maxlength="2000" placeholder="Optional: What should the note focus on?" aria-label="Instructions for the image note"></textarea>
+          <div class="note-image-actions"><button type="button" class="btn btn-primary" id="generateNoteImage" data-icon="sparkle">Generate draft with Gemini</button></div>
+          <p>The image and optional instructions are sent to Gemini when you generate. Only the reviewed note text is saved.</p>
+        </div>
+        <div id="noteImageStatus" role="status" aria-live="polite"></div>
+      </section>
       <div id="format"><button class="btn" data-wrap="## ">Heading</button><button class="btn" data-wrap="**">Bold</button><button class="btn" data-wrap="*">Italic</button><button class="btn" data-wrap="==">Highlight</button><button class="btn" data-wrap="- ">List</button><button class="btn" data-wrap="$$">∑ Equation</button></div>
       <div id="fields"></div><button class="btn" onclick="this.closest('dialog').close()">Cancel</button>
       <button class="btn btn-primary" id="saveNote">Save note</button></dialog>
@@ -922,7 +963,7 @@
       external:'M13 4h7v7m0-7-9 9M10 5H4v15h15v-6',send:'M12 20V4M5 11l7-7 7 7',
       copy:'M8 8h12v12H8zM4 16V4h12',bin:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
       check:'m5 12 4 4L19 6',edit:'m4 17 13-13 3 3L7 20H4zm11-11 3 3',
-      home:'M3 10 12 3l9 7M5 9v12h14V9M10 21v-7h4v7',logout:'M10 4H4v16h6M9 12h12m-4-4 4 4-4 4',more:'M5 12h.1m6.9 0h.1m6.9 0h.1'
+      image:'M3 4h18v16H3zM7 9a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm-4 8 5-5 4 4 4-5 5 6',attach:'M9 15l7-7a3 3 0 0 1 4 4L10 22a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-9 9',sparkle:'M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4zM20 2v4m-2-2h4',home:'M3 10 12 3l9 7M5 9v12h14V9M10 21v-7h4v7',logout:'M10 4H4v16h6M9 12h12m-4-4 4 4-4 4',more:'M5 12h.1m6.9 0h.1m6.9 0h.1'
     };
     // The settings gear is a compact six-spoke symbol within the icon viewport.
     uiPaths.settings='M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM10 2h4l.6 3 2.1 1.2 2.9-1 2 3.5-2.2 2v2.6l2.2 2-2 3.5-2.9-1-2.1 1.2-.6 3h-4l-.6-3-2.1-1.2-2.9 1-2-3.5 2.2-2v-2.6l-2.2-2 2-3.5 2.9 1L9.4 5z';
@@ -1207,15 +1248,114 @@
         .replace(/^[-*] /gm,'• ').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')
         .replace(/==(.+?)==/g,'<mark>$1</mark>').replace(/\*([^*\n]+)\*/g,'<i>$1</i>')).join('');
     }
+    const IMAGE_NOTE_LIMIT=8*1024*1024;
+    const NOTE_IMAGE_TYPES=new Set(['image/png','image/jpeg','image/webp']);
+    function imageMime(file){
+      if(NOTE_IMAGE_TYPES.has(file.type))return file.type;
+      if(file.type)return '';
+      return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'})[file.name?.split('.').pop()?.toLowerCase()]||'';
+    }
+    function imageBase64(file){
+      return new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+        reader.onerror=()=>reject(Error('Could not read the image. Choose it again.'));
+        reader.readAsDataURL(file);
+      });
+    }
+    function setupNoteImage(panel,block,title,inputs){
+      const section=$('noteImageSection'),input=$('noteImageInput'),preview=$('noteImagePreview');
+      const thumb=$('noteImageThumb'),drop=$('noteImageDrop'),options=$('noteImageOptions');
+      const generate=$('generateNoteImage'),choose=$('chooseNoteImage'),remove=$('removeNoteImage');
+      const instructions=$('noteImageInstruction'),status=$('noteImageStatus'),save=$('saveNote');
+      let selected=null,objectUrl=null,controller=null,closed=false,lastDraft=null;
+      section.hidden=!!block;input.value='';instructions.value='';status.textContent='';
+      status.classList.remove('error');save.disabled=false;
+      function message(text,error=false){
+        status.textContent=text;status.classList.toggle('error',error);
+      }
+      function clearImage(){
+        if(objectUrl)URL.revokeObjectURL(objectUrl);
+        objectUrl=null;selected=null;thumb.removeAttribute('src');input.value='';
+        preview.hidden=true;options.hidden=true;generate.disabled=true;
+        message('');
+      }
+      function selectImage(file){
+        if(controller||closed||!file)return;
+        const mime=imageMime(file);
+        if(!mime){message('Choose a PNG, JPEG or WebP image.',true);return}
+        if(!file.size||file.size>IMAGE_NOTE_LIMIT){message('Choose an image of 8 MB or less.',true);return}
+        clearImage();selected={file,mime};objectUrl=URL.createObjectURL(file);
+        thumb.src=objectUrl;
+        $('noteImageName').textContent=file.name||'Pasted image';
+        $('noteImageSize').textContent=file.size<1024*1024?Math.ceil(file.size/1024)+' KB':(file.size/(1024*1024)).toFixed(1)+' MB';
+        preview.hidden=false;options.hidden=false;generate.disabled=false;
+      }
+      clearImage();
+      thumb.onerror=()=>{
+        if(selected&&!closed&&!controller){clearImage();message('The image could not be previewed. Try exporting it again.',true)}
+      };
+      choose.onclick=()=>input.click();
+      input.onchange=()=>selectImage(input.files[0]);
+      remove.onclick=clearImage;
+      drop.ondragover=e=>{e.preventDefault();if(!controller)drop.classList.add('drag-over')};
+      drop.ondragleave=()=>drop.classList.remove('drag-over');
+      drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag-over');selectImage(e.dataTransfer.files[0])};
+      panel.onpaste=block?null:e=>{
+        const item=[...(e.clipboardData?.items||[])].find(x=>x.kind==='file'&&x.type.startsWith('image/'));
+        if(item){e.preventDefault();selectImage(item.getAsFile())}
+      };
+      generate.onclick=async()=>{
+        if(!selected||controller||closed)return;
+        const run=state.currentRunId,request=new AbortController();
+        controller=request;
+        generate.disabled=choose.disabled=remove.disabled=save.disabled=true;instructions.disabled=true;
+        setIconLabel(generate,'sparkle','Generating…');message('Reading image with Gemini…');
+        try{
+          const {file,mime}=selected,data=await imageBase64(file);
+          if(closed||request.signal.aborted)return;
+          const response=await fetch('/api/note-image',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({run_id:run,mime_type:mime,data,instruction:instructions.value.trim()}),signal:request.signal});
+          const result=await response.json();
+          if(!response.ok)throw Error(result.error||'Image generation failed.');
+          if(closed||request.signal.aborted||state.currentRunId!==run)return;
+          const draft=result.draft,box=inputs.querySelector('textarea[data-id="body"]');
+          if(!box||!draft?.title||!draft?.body_markdown)throw Error('Gemini returned an empty note.');
+          // Replace the previous untouched AI draft on regeneration. Keep any manual writing.
+          const base=lastDraft&&box.value===lastDraft.full?lastDraft.base:box.value.trim();
+          const warnings=draft.uncertainties?.length?'\n\n## Check in source\n'+draft.uncertainties.map(w=>'- '+w).join('\n'):'';
+          const full=[base,draft.body_markdown+warnings].filter(Boolean).join('\n\n');
+          if(!title.value.trim()||lastDraft?.title===title.value)title.value=draft.title;
+          lastDraft={base,full,title:draft.title};
+          box.value=full;box.oninput();
+          message('Draft ready. Edit the title or text below, then save your note.');
+          box.focus();
+        }catch(err){
+          if(!closed&&!request.signal.aborted)message(err.message||'Could not generate note. Try again.',true);
+        }finally{
+          if(!closed&&controller===request){
+            controller=null;generate.disabled=!selected;choose.disabled=remove.disabled=save.disabled=false;instructions.disabled=false;
+            setIconLabel(generate,'sparkle','Generate draft with Gemini');
+          }
+        }
+      };
+      panel.addEventListener('close',()=>{
+        closed=true;controller?.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);
+        objectUrl=null;selected=null;panel.onpaste=null;thumb.removeAttribute('src');
+        choose.disabled=remove.disabled=save.disabled=instructions.disabled=false;
+        setIconLabel(generate,'sparkle','Generate draft with Gemini');
+      },{once:true});
+    }
     function compose(block){
       const panel=$('compose'), inputs=$('fields');
       const title=$('cardName');
+      $('noteEditorTitle').textContent=block?'Edit note':'New note';
       title.value=block?.title||'';title.disabled=!!block&&!block.bounds;
       inputs.replaceChildren();
       let active;
       for(const el of block?.elements||[{id:'body'}]){
         const box=document.createElement('textarea');
-        box.dataset.id=el.id;box.rows=5;box.placeholder='Write your note…';
+        box.dataset.id=el.id;box.rows=5;box.placeholder='Write your note…';box.setAttribute('aria-label',el.id==='body'?'Note content':'Note element content');
         box.value=[el.body_markdown||el.key_points?.join('\n'),el.latex?'$$'+el.latex+'$$':''].filter(Boolean).join('\n');
         const preview=document.createElement('div');preview.className='note-body';
         box.oninput=()=>{preview.innerHTML=rich(box.value);renderMathIn(preview)};
@@ -1230,10 +1370,15 @@
           active.focus();active.setSelectionRange(a+prefix.length,b+prefix.length);active.oninput();
         };
       }
+      setupNoteImage(panel,block,title,inputs);
+      $('closeNoteEditor').onclick=()=>panel.close();
       $('saveNote').onclick=async()=>{
         const values=Object.fromEntries([...inputs.querySelectorAll('textarea')].map(t=>[t.dataset.id,t.value]));
         const bounds=block?undefined:placement(), run=state.currentRunId;
-        if(await saveBoard(block?'write':'add',{id:block?.id,title:title.value,body:values.body,values,bounds})){
+        $('saveNote').disabled=true;
+        const saved=await saveBoard(block?'write':'add',{id:block?.id,title:title.value,body:values.body,values,bounds});
+        $('saveNote').disabled=false;
+        if(saved){
           panel.close();
           if(bounds&&state.currentRunId===run){
             setCamera(cameraMath.centerOn(cameraMath.centerOf(bounds),viewport(),cameraMath.fitZoom(bounds,viewport(),camera.zoom)));

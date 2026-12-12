@@ -23,6 +23,7 @@ from .validation import normalize_youtube, validate_plan
 from .block_records import BlockRecord, BlockRevision, CanvasBounds, build_block_records, block_hash, search_text
 from .models import BlockPlan, LectureEvidence, NoteBlock
 from .runtime import save, PIPELINE_VERSION
+from .image_notes import MAX_IMAGE_BODY
 
 WEB_DIR = Path(__file__).resolve().parent / 'web'
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -535,7 +536,9 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
         def _read_json(self) -> dict | None:
             try:
                 length = int(self.headers.get('Content-Length','0') or 0)
-                if not 0 <= length <= (18_000_000 if urlparse(self.path).path=='/api/import' else MAX_BODY) or self.headers.get_content_type()!='application/json':
+                path=urlparse(self.path).path
+                limit={'/api/import':18_000_000,'/api/note-image':MAX_IMAGE_BODY}.get(path,MAX_BODY)
+                if not 0 <= length <= limit or self.headers.get_content_type()!='application/json':
                     return None
                 raw = self.rfile.read(length)
                 data = json.loads(raw.decode('utf-8'))
@@ -650,6 +653,8 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
             if payload is None:
                 if path=='/api/import':
                     return self._send_json(400,{'error':'Invalid upload. Use supported files under 12 MB total.'})
+                if path=='/api/note-image':
+                    return self._send_json(400,{'error':'Invalid image upload. Use a PNG, JPEG or WebP under 8 MB.'})
                 self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'Invalid JSON body'})
                 return
 
@@ -661,6 +666,39 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 except Exception as exc:
                     return self._send_json(400,{'error':explain(exc)})
                 return self._send_json(200,response)
+
+            if path == '/api/note-image':
+                from .image_notes import image_payload, generate_image_note
+                from .sources import Problem
+                from .provider import Gemini
+                folder=_safe_run_dir(self.root,payload.get('run_id'))
+                if not folder or not (folder/'result.json').is_file():
+                    return self._send_json(404,{'error':'Lecture unavailable. Open a lecture before adding a note.'})
+                try:
+                    mime,raw,instruction=image_payload(payload)
+                except Problem as exc:
+                    return self._send_json(400,{'error':str(exc)})
+                if not use_llm or not os.getenv('GEMINI_API_KEY'):
+                    return self._send_json(503,{'error':'Configure Gemini to generate notes from images.'})
+                try:
+                    client=Gemini(os.getenv('GEMINI_MODEL','gemini-3-flash-preview'))
+                    try:
+                        draft=generate_image_note(client,mime,raw,instruction)
+                    finally:
+                        client.close()
+                    # Only the reviewed text is saved by the existing board add action.
+                    return self._send_json(200,{'draft':draft.model_dump(mode='json')})
+                except Problem as exc:
+                    return self._send_json(422,{'error':str(exc)})
+                except Exception as exc:
+                    code=getattr(exc,'code',None)
+                    if code==429:
+                        return self._send_json(429,{'error':'Gemini usage limit reached. Retry after your quota resets.'})
+                    if code in (401,403):
+                        return self._send_json(503,{'error':'Gemini access denied. Check the configured API key.'})
+                    if code==400:
+                        return self._send_json(422,{'error':'Gemini rejected the image. Try a fresh PNG, JPEG or WebP.'})
+                    return self._send_json(502,{'error':'Gemini could not generate the note. Retry or try a clearer image.'})
 
             if path == '/api/board':
                 from copy import deepcopy
