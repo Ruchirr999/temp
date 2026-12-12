@@ -2,49 +2,287 @@
   const dialog=document.createElement('dialog');
   document.body.append(dialog);
   dialog.id='importDialog';
+  const paths={
+    source:'M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h5',
+    link:'M10 14l4-4M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 0 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
+    upload:'M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4',
+    text:'M4 5h16M4 10h16M4 15h12M4 20h8',
+    close:'m6 6 12 12M18 6 6 18',
+    arrow:'M4 12h16m-6-6 6 6-6 6',
+    back:'M20 12H4m6-6-6 6 6 6',
+    folder:'M3 6h7l3 3h8v11H3z',
+    info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v6m0-10h.01',
+    sparkle:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+    book:'M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2V4zm4 0v16M12 9h5',
+    grip:'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01'
+  };
+  const icon=name=>'<svg class="imp-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+  dialog.setAttribute('aria-labelledby','impTitle');
   dialog.innerHTML=`<style>
-    #importDialog{width:min(880px,95vw);max-height:90vh;margin:auto;border:0;border-radius:16px;padding:22px;color:var(--text);background:var(--surface);box-shadow:var(--modal-shadow)}
-    #importDialog :is(button,input,textarea,select){font:inherit;border:1px solid var(--border);border-radius:8px;padding:7px;margin:3px;max-width:96%}
-    #importDialog button{cursor:pointer;background:var(--surface);color:var(--text)}
-    #importDialog button:hover{background:var(--hover)}
-    #importDialog button.primary{background:var(--accent);color:var(--on-accent)}
-    #importDialog textarea{width:98%}
-    #importDialog section{border:1px solid var(--border);border-radius:10px;margin:10px 0;padding:10px}
-    #importDialog details{padding:7px;overflow-wrap:anywhere;white-space:pre-wrap}
-    #importDialog summary{cursor:grab}
-    #importDialog small{display:block;color:var(--muted);margin:6px}
-    #impStatus{position:sticky;top:0;background:var(--surface);color:var(--warn);padding:6px;z-index:1}
+    #importDialog{width:min(820px,calc(100vw - 32px));max-height:calc(100dvh - 40px);margin:auto;padding:0;color:var(--text);background:var(--surface);box-shadow:var(--modal-shadow);border-radius:16px;overflow:hidden}
+    #importDialog[open]{display:flex;flex-direction:column}
+    #importDialog .imp-icon{width:18px;height:18px;flex:none}
+    #importDialog button{font:inherit;font-size:12px;font-weight:550;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:34px;border:1px solid var(--border);border-radius:8px;color:var(--text);background:var(--surface);padding:7px 11px;cursor:pointer}
+    #importDialog button:hover:not(:disabled){background:var(--hover)}
+    #importDialog button:disabled{opacity:.47;cursor:default}
+    #importDialog button.primary{color:var(--on-accent);background:var(--accent);border-color:var(--accent);font-weight:600}
+    #importDialog button.primary:hover:not(:disabled){background:var(--accent);filter:brightness(.94)}
+    #importDialog button.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+    #importDialog button.icon-btn{width:34px;padding:6px;flex:none}
+    #importDialog :is(input:not([type=file]):not([type=radio]):not([type=range]),textarea,select){display:block;font:inherit;font-size:13px;min-width:0;width:100%;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 11px;margin:0}
+    #importDialog textarea{resize:vertical;line-height:1.5;min-height:68px}
+    #importDialog :is(input,textarea,select)::placeholder{color:var(--muted);opacity:.85}
+    #importDialog :is(input,textarea,select):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+    #importDialog input[type=range],#importDialog input[type=radio]{accent-color:var(--accent)}
+    #importDialog h2,#importDialog h3,#importDialog p{margin:0}
+    #importDialog small,.imp-help{display:block;color:var(--muted);font-size:11px;line-height:1.5}
+    .imp-modal-head{display:flex;align-items:flex-start;gap:13px;padding:18px 24px 12px;flex:none}
+    .imp-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;flex:none;background:var(--accent-soft);color:var(--accent)}
+    .imp-mark .imp-icon{width:22px;height:22px}
+    .imp-heading{flex:1;min-width:0}
+    #impTitle{font-size:21px;font-weight:650;letter-spacing:-.025em;line-height:1.25}
+    #impSubtitle{font-size:12px;color:var(--muted);line-height:1.5;margin-top:5px!important}
+    .imp-steps{display:flex;align-items:center;gap:12px;padding:0 24px 12px;border-bottom:1px solid var(--border);font-size:11px;color:var(--muted)}
+    .imp-step{display:flex;align-items:center;gap:6px;font-weight:550}
+    .imp-step-num{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface-2);color:var(--muted);font-size:10px}
+    .imp-step[aria-current=step]{color:var(--text)}
+    .imp-step[aria-current=step] .imp-step-num{background:var(--accent);color:var(--on-accent)}
+    .imp-step-line{height:1px;width:35px;background:var(--border)}
+    #impStatus{flex:none;margin:12px 24px 0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2);color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere;max-height:100px;overflow:auto}
+    #impStatus[data-kind=error]{color:var(--danger);border-color:var(--danger)}
+    #impStatus[data-kind=busy]{color:var(--accent);background:var(--accent-soft)}
+    #impBody{min-height:0;overflow:auto;overscroll-behavior:contain}
+    .imp-content{padding:17px 24px;display:grid;gap:13px}
+    .imp-source-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+    .imp-section{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:14px;min-width:0}
+    .imp-field-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+    .imp-field-head .imp-icon{color:var(--accent);width:17px;height:17px}
+    .imp-field-head h3,.imp-section h3{font-size:13px;font-weight:650}
+    .imp-field-description{color:var(--muted);font-size:11px;line-height:1.45;margin-bottom:10px!important}
+    .imp-help{margin-top:7px}
+    #impUrls{min-height:72px}
+    #impText{min-height:72px}
+    .imp-upload-layout{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;align-items:center}
+    #importDialog button.imp-drop{display:flex;width:100%;min-height:70px;padding:11px;gap:11px;border:1.5px dashed var(--border);border-radius:9px;background:var(--surface-2)}
+    .imp-drop-copy{display:grid;gap:4px;text-align:left}
+    #importDialog button.imp-drop:hover,#importDialog button.imp-drop.drag-active{border-color:var(--accent);background:var(--accent-soft)}
+    .imp-drop .imp-icon{width:23px;height:23px;color:var(--muted)}
+    .imp-drop strong{font-size:12px;font-weight:600;color:var(--text)}
+    .imp-drop span{font-size:11px;color:var(--muted)}
+    #impFileList{display:grid;gap:6px;margin-top:10px}
+    #impFileList:empty{display:none}
+    .imp-file{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+    .imp-file>.imp-icon{color:var(--muted);width:16px;height:16px}
+    .imp-file-info{flex:1;min-width:0;display:grid;gap:2px}
+    .imp-file-name{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #impFileList .icon-btn{min-height:28px;width:28px}
+    .imp-mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:9px 0 0}
+    .imp-mode label{display:flex;align-items:flex-start;gap:9px;border:1px solid var(--border);padding:10px 11px;border-radius:9px;cursor:pointer;min-width:0}
+    .imp-mode label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+    .imp-mode input{margin:2px 0 0;flex:none}
+    .imp-mode label strong{display:block;font-size:12px;font-weight:600;margin-bottom:3px}
+    .imp-notice{display:flex;align-items:flex-start;gap:8px;color:var(--muted);font-size:11px;line-height:1.5}
+    .imp-notice .imp-icon{width:15px;height:15px;flex:none;margin-top:1px}
+    .imp-drafts{border-top:1px solid var(--border);padding-top:14px;display:grid;gap:8px}
+    .imp-drafts-head{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650}
+    .imp-drafts-head .imp-icon{color:var(--muted);width:15px;height:15px}
+    .imp-draft-row{width:100%;justify-content:space-between!important;text-align:left;min-width:0}
+    .imp-draft-meta{min-width:0;display:grid;gap:3px;flex:1}
+    .imp-draft-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .imp-empty{padding:9px 12px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:11px}
+    .imp-footer{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;border-top:1px solid var(--border);background:var(--surface)}
+    .imp-footer button.primary{min-height:39px;padding:9px 13px;font-size:13px}
+    .imp-footer-note{color:var(--muted);font-size:11px;line-height:1.5;min-width:0}
+    .imp-editor-grid{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+    .imp-editor-grid label{display:grid;gap:6px;color:var(--muted);font-size:12px}
+    .imp-action-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .imp-ai-panel{background:var(--surface-2)}
+    #impPrompt{margin:9px 0!important}
+    #impControls{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+    #impControls small{width:100%;margin-top:2px}
+    #impControls input[type=range]{max-width:110px}
+    #impRows{display:grid;gap:10px}
+    .imp-chapter{border:1px solid var(--border);border-radius:11px;padding:12px;min-width:0}
+    .imp-chapter-header{display:flex;align-items:center;gap:7px;margin-bottom:8px}
+    .imp-chapter-header input{flex:1;width:auto!important;font-weight:600!important}
+    .imp-chapter-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+    .imp-grip{cursor:grab;color:var(--muted);display:flex}
+    .imp-chapter details,#impPreview details{border-top:1px solid var(--border);padding:8px 0;overflow-wrap:anywhere}
+    .imp-chapter summary,#impPreview summary{font-size:12px;font-weight:550;line-height:1.5;cursor:grab}
+    .imp-chapter details p{white-space:pre-wrap;font-size:12px;line-height:1.55;color:var(--muted);margin:8px 0!important}
+    .imp-chapter details textarea{margin:8px 0!important}
+    .imp-topic-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+    .imp-topic-actions select{width:auto!important;max-width:100%}
+    .imp-chapter.is-excluded{background:var(--surface-2)}
+    #impPreview{border:1px solid var(--accent);background:var(--accent-soft)}
+    #impConfirm{padding:0;width:min(410px,calc(100vw - 32px));color:var(--text);background:var(--surface);border-radius:14px}
+    #impConfirm .imp-confirm-content{padding:22px;display:grid;gap:10px}
+    #impConfirm h3{margin:0;font-size:16px;font-weight:650}
+    #impConfirm p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+    #impConfirm .imp-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+    @media(max-width:620px){
+      #importDialog{width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}
+      .imp-modal-head{padding:17px 16px 12px}
+      .imp-steps{padding:0 16px 12px}
+      .imp-content{padding:15px 16px;gap:12px}
+      .imp-source-grid,.imp-editor-grid,.imp-upload-layout{grid-template-columns:1fr}
+      .imp-footer{padding:12px 16px;flex-wrap:wrap}
+      #impStatus{margin:10px 16px 0}
+      .imp-footer-note{flex:1 1 100%}
+      .imp-mode label{padding:9px 7px;gap:5px}
+    }
   </style>
-  <button style="float:right" id="impClose" aria-label="Close import">Close ×</button><h2 style="font-size:21px;letter-spacing:-.02em">Import sources</h2>
-  <div id="impStatus" role="status"></div>
-  <div id="impBody">
-  <div id="impSetup">
-    <textarea id="impUrls" rows="3" placeholder="One YouTube, playlist or public HTTPS article link per line. Optional video length in seconds after a space."></textarea>
-    <input type="file" multiple id="impFiles" accept=".md,.txt,.pdf,.docx,.pptx,.jpg,.jpeg,.webp,.png,.mp3,.wav,.mp4,.webm,.mov">
-    <small>12 MB total · Documents, slides, images, audio or video. Office files use text only.</small>
-    <textarea rows="4" placeholder="Or paste notes. Separate topics with blank lines." id="impText"></textarea>
-    <small>Media and PDFs go to Gemini for extraction. AI grouping and generation send extracted content to Gemini and may incur charges. Drafts are stored locally. Check AI-reported pages and times.</small>
-    <select id="impMode"><option value="quick">One chapter per source</option><option value="smart">AI topic grouping</option></select>
-    <button class="primary" id="impStart">Prepare outline</button>
-    <section id="impDrafts"></section>
+  <header class="imp-modal-head">
+    <span class="imp-mark">${icon('source')}</span>
+    <div class="imp-heading"><h2 id="impTitle">Import sources</h2><p id="impSubtitle">Bring your study materials together in one notebook.</p></div>
+    <button class="ghost icon-btn" id="impClose" aria-label="Close import" title="Close">${icon('close')}</button>
+  </header>
+  <div class="imp-steps" aria-label="Import progress">
+    <span class="imp-step" id="impStepSources" aria-current="step"><span class="imp-step-num">1</span>Add sources</span><span class="imp-step-line" aria-hidden="true"></span>
+    <span class="imp-step" id="impStepReview"><span class="imp-step-num">2</span>Review outline</span>
   </div>
-  <div id="impEditor" hidden>
-    <button id="impBack">‹ Sources and drafts</button>
-    <input placeholder="Notebook" id="impBook" maxlength="150" list="books">
-    <input id="impLanguage" value="English" size="10" aria-label="Output language">
-    <small>Use an existing chapter name to add a separate board there. Drag chapters or topics to reorder. Open a topic to read it.</small>
-    <div id="impControls"></div>
-    <textarea rows="2" id="impPrompt" placeholder="Describe how to organise your chapters"></textarea>
-    <button id="impAI">Preview AI grouping</button>
-    <button id="impMatch">Suggest placement in existing chapters</button>
-    <section hidden id="impPreview"></section>
-    <div id="impRows"></div>
-    <button id="impSave">Save draft</button>
-    <button id="impReference">Use as notebook reference</button>
-    <button id="impGenerate" class="primary">Approve and generate</button>
-  </div></div>`;
+  <div id="impStatus" role="status" aria-live="polite" hidden></div>
+  <div id="impBody">
+    <div id="impSetup">
+      <div class="imp-content">
+        <div class="imp-source-grid">
+          <section class="imp-section">
+            <div class="imp-field-head">${icon('link')}<h3><label for="impUrls">Add links</label></h3></div>
+            <p class="imp-field-description">YouTube videos, playlists or public articles.</p>
+            <textarea id="impUrls" rows="3" placeholder="https://www.youtube.com/watch?v=…"></textarea>
+            <small class="imp-help">One URL per line. For a video, you can include its duration in seconds after a space.</small>
+          </section>
+          <section class="imp-section">
+            <div class="imp-field-head">${icon('text')}<h3><label for="impText">Paste notes</label></h3></div>
+            <p class="imp-field-description">Lecture notes, transcripts or any study text.</p>
+            <textarea id="impText" rows="3" placeholder="Paste your notes here…"></textarea>
+            <small class="imp-help">Separate topics with blank lines.</small>
+          </section>
+        </div>
+        <section class="imp-section">
+          <div class="imp-upload-layout">
+            <div><div class="imp-field-head">${icon('upload')}<h3>Upload files</h3></div>
+              <p class="imp-field-description">Documents, slides, images, audio and video.</p>
+              <small>Office documents are imported as text.</small>
+            </div>
+            <div><input type="file" multiple id="impFiles" accept=".md,.txt,.pdf,.docx,.pptx,.jpg,.jpeg,.webp,.png,.mp3,.wav,.mp4,.webm,.mov" hidden>
+              <button type="button" class="imp-drop" id="impDrop" aria-label="Choose source files or drop files here">
+                ${icon('upload')}<span class="imp-drop-copy"><strong>Click to browse or drop files</strong><span>12 MB total</span></span>
+              </button>
+            </div>
+          </div>
+          <div id="impFileList" aria-live="polite"></div>
+        </section>
+        <section class="imp-section">
+          <div class="imp-field-head">${icon('book')}<h3>Chapter organization</h3></div>
+          <div class="imp-mode" role="group" aria-label="Chapter organization">
+            <label><input type="radio" name="impMode" id="impModeQuick" value="quick" checked><span><strong>By source</strong><small>One chapter per source.</small></span></label>
+            <label><input type="radio" name="impMode" id="impModeSmart" value="smart"><span><strong>AI grouping</strong><small>Group related topics with Gemini.</small></span></label>
+          </div>
+        </section>
+        <div class="imp-notice">${icon('info')}<span>Media and PDFs are sent to Gemini for extraction. AI grouping and generation send extracted content to Gemini and may incur charges. Drafts are stored locally. Check AI-reported pages and times.</span></div>
+        <section class="imp-drafts" id="impDrafts"></section>
+      </div>
+      <footer class="imp-footer"><span class="imp-footer-note" id="impSelectionSummary">Add links, files or text to get started.</span><button class="primary" id="impStart" disabled>Prepare outline ${icon('arrow')}</button></footer>
+    </div>
+    <div id="impEditor" hidden>
+      <div class="imp-content">
+        <div class="imp-action-row"><button class="ghost" id="impBack">${icon('back')} Sources and drafts</button></div>
+        <section class="imp-section">
+          <div class="imp-field-head">${icon('book')}<h3>Destination</h3></div>
+          <div class="imp-editor-grid"><label>Notebook<input placeholder="Notebook name" id="impBook" maxlength="150" list="books"></label><label>Output language<input id="impLanguage" value="English" aria-label="Output language"></label></div>
+          <small class="imp-help">Use an existing chapter name to add a separate board there.</small>
+        </section>
+        <section class="imp-section imp-ai-panel">
+          <div class="imp-field-head">${icon('sparkle')}<h3>Refine with AI</h3></div>
+          <p class="imp-field-description">Preview changes before applying them to your outline.</p>
+          <textarea rows="2" id="impPrompt" aria-label="Outline instructions" placeholder="Describe how to organize your chapters…"></textarea>
+          <div class="imp-action-row"><button id="impAI">Preview AI grouping</button><button id="impMatch">Suggest placement in existing chapters</button></div>
+        </section>
+        <section class="imp-section" hidden id="impPreview"></section>
+        <section class="imp-section">
+          <div class="imp-field-head">${icon('folder')}<h3>Chapter outline</h3></div>
+          <p class="imp-field-description">Drag chapters or topics to reorder. Open a topic to read its source.</p>
+          <div id="impControls"></div>
+        </section>
+        <div id="impRows"></div>
+      </div>
+      <footer class="imp-footer"><div class="imp-action-row"><button id="impSave">Save draft</button><button id="impReference">Use as notebook reference</button></div><button id="impGenerate" class="primary">Approve and generate ${icon('arrow')}</button></footer>
+    </div>
+  </div>`;
   const el=id=>document.getElementById('imp'+id);
-  const msg=text=>{el('Status').textContent=text};
+  function confirmImport(title,message,label){
+    return new Promise(resolve=>{
+      const confirm=document.createElement('dialog');
+      confirm.id='impConfirm';confirm.setAttribute('aria-labelledby','impConfirmTitle');
+      confirm.innerHTML='<div class="imp-confirm-content"><h3 id="impConfirmTitle"></h3><p></p><div class="imp-confirm-actions"><button class="btn btn-outline">Cancel</button><button class="btn btn-primary"></button></div></div>';
+      confirm.querySelector('h3').textContent=title;
+      confirm.querySelector('p').textContent=message;
+      const [cancel,proceed]=confirm.querySelectorAll('button');
+      proceed.textContent=label;
+      cancel.onclick=()=>confirm.close('cancel');
+      proceed.onclick=()=>confirm.close('yes');
+      confirm.onclose=()=>{const accepted=confirm.returnValue==='yes';confirm.remove();resolve(accepted)};
+      document.body.append(confirm);confirm.showModal();cancel.focus();
+    });
+  }
+  const msg=(text,kind='info')=>{
+    const status=el('Status');
+    status.textContent=text||'';status.hidden=!text;status.dataset.kind=kind;
+  };
+  function showStage(stage){
+    const review=stage==='review';
+    el('Setup').hidden=review;el('Editor').hidden=!review;
+    el('Title').textContent=review?'Review outline':'Import sources';
+    el('Subtitle').textContent=review?'Organize the chapters before generating your whiteboards.':'Bring your study materials together in one notebook.';
+    el('StepSources').toggleAttribute('aria-current',!review);
+    el('StepReview').toggleAttribute('aria-current',review);
+    (review?el('StepReview'):el('StepSources')).setAttribute('aria-current','step');
+    el('Body').scrollTop=0;
+  }
+  const allowedExt=new Set(['md','txt','pdf','docx','pptx','jpg','jpeg','webp','png','mp3','wav','mp4','webm','mov']);
+  const maxBytes=12000000;
+  let selectedFiles=[];
+  const fileSize=bytes=>bytes>=1000000?(bytes/1000000).toFixed(1)+' MB':Math.max(1,Math.ceil(bytes/1000))+' KB';
+  function updateSummary(){
+    const links=el('Urls').value.split('\n').filter(x=>x.trim()).length, text=!!el('Text').value.trim();
+    const pieces=[links?links+' '+(links===1?'link':'links'):'',selectedFiles.length?selectedFiles.length+' '+(selectedFiles.length===1?'file':'files'):'',text?'pasted notes':''].filter(Boolean);
+    el('SelectionSummary').textContent=pieces.length?pieces.join(' · ')+' selected':'Add links, files or text to get started.';
+    el('Start').disabled=!pieces.length;
+  }
+  function renderFiles(){
+    const list=el('FileList');list.replaceChildren();
+    selectedFiles.forEach((file,index)=>{
+      const row=node(list,'div');row.className='imp-file';
+      const symbol=node(row,'span');symbol.innerHTML=icon('source');
+      const meta=node(row,'span');meta.className='imp-file-info';
+      const name=node(meta,'span',file.name);name.className='imp-file-name';name.title=file.name;
+      node(meta,'small',fileSize(file.size));
+      const remove=button(row,'',()=>{selectedFiles.splice(index,1);renderFiles();msg('')});
+      remove.className='ghost icon-btn';remove.innerHTML=icon('close');remove.title='Remove '+file.name;remove.setAttribute('aria-label',remove.title);
+    });
+    updateSummary();
+  }
+  function addFiles(files){
+    if(!files.length)return;
+    const incoming=Array.from(files), next=[...selectedFiles];
+    for(const f of incoming){
+      const ext=f.name.split('.').pop().toLowerCase();
+      if(!allowedExt.has(ext)){msg('Unsupported file: '+f.name,'error');return}
+      if(!next.some(x=>x.name===f.name&&x.size===f.size&&x.lastModified===f.lastModified))next.push(f);
+    }
+    if(next.reduce((n,f)=>n+f.size,0)+new Blob([el('Text').value.trim()]).size>maxBytes){
+      msg('Choose smaller files. The upload limit is 12 MB total.','error');return;
+    }
+    selectedFiles=next;renderFiles();msg('');
+  }
+  el('Drop').onclick=()=>el('Files').click();
+  el('Files').onchange=()=>{addFiles(el('Files').files);el('Files').value=''};
+  el('Drop').ondragover=e=>{e.preventDefault();el('Drop').classList.add('drag-active')};
+  el('Drop').ondragleave=()=>el('Drop').classList.remove('drag-active');
+  el('Drop').ondrop=e=>{e.preventDefault();el('Drop').classList.remove('drag-active');addFiles(e.dataTransfer.files)};
+  el('Urls').oninput=el('Text').oninput=updateSummary;
+  updateSummary();
   let doc,outline,units,undo=[],redo=[],drag,busy=false;
   function node(parent,tag,text){
     const x=document.createElement(tag);
@@ -70,8 +308,8 @@
   }
   async function run(fn){
     if(busy)return;
-    busy=true;el('Body').inert=true;msg('Preparing…');
-    try{await fn()}catch(e){msg(e.message)}
+    busy=true;el('Body').inert=true;msg('Preparing…','busy');
+    try{await fn()}catch(e){msg(e.message,'error')}
     finally{busy=false;el('Body').inert=false}
   }
   async function job(payload){
@@ -86,7 +324,7 @@
       const d=await request({action:'poll',job});
       if(d.status==='done'){msg('');return d.result}
       if(d.status==='failed')throw Error(d.message);
-      msg(d.message);
+      msg(d.message,'busy');
     }
   }
   function payload(action){
@@ -95,16 +333,16 @@
   function openDraft(d){
     doc=d;outline=structuredClone(d.outline);undo=[];redo=[];
     units=new Map(d.units.map(u=>[u.id,u]));
-    el('Setup').hidden=true;el('Editor').hidden=false;
+    showStage('review');
     el('Prompt').value='';
     el('Book').value=d.reference||state.currentData?.source?.notebook_id||'Inbox';
-    msg(d.warning||'');render();dialog.scrollTop=0;
+    msg(d.warning||'');render();el('Body').scrollTop=0;
   }
   function setup(){
     run(async()=>{
-      el('Setup').hidden=false;el('Editor').hidden=true;
+      showStage('sources');
       const list=el('Drafts');list.replaceChildren();
-      node(list,'strong','Saved drafts');
+      const heading=node(list,'div');heading.className='imp-drafts-head';heading.innerHTML=icon('folder')+' Saved drafts';
       const {drafts,active}=await request({action:'list'});
       if(active)button(list,'Follow active job',()=>run(async()=>{
         const result=await poll(active);
@@ -112,15 +350,22 @@
         else if(result.draft)openDraft(result);
         else msg('Job finished. Reopen your saved draft.');
       }));
-      for(const d of drafts)button(list,d.title+' · '+new Date(d.time*1000).toLocaleString(),
-        ()=>run(async()=>openDraft(await job({action:'load',draft:d.id}))));
+      for(const d of drafts){
+        const row=button(list,'',()=>run(async()=>openDraft(await job({action:'load',draft:d.id}))));
+        row.className='imp-draft-row';
+        const meta=node(row,'span');meta.className='imp-draft-meta';
+        node(meta,'span',d.title).className='imp-draft-name';
+        node(meta,'small',new Date(d.time*1000).toLocaleString());
+        const arrow=node(row,'span');arrow.innerHTML=icon('arrow');
+      }
+      if(!drafts.length&&!active){const empty=node(list,'div','No saved drafts yet. Prepared outlines will appear here.');empty.className='imp-empty';}
       msg('');
     });
   }
   document.getElementById('importsOpen').onclick=()=>{dialog.showModal();if(!doc)setup()};
   el('Close').onclick=()=>dialog.close();
-  el('Back').onclick=()=>{
-    if(JSON.stringify(doc.outline)!==JSON.stringify(outline)&&!confirm('Discard unsaved changes?'))return;
+  el('Back').onclick=async()=>{
+    if(JSON.stringify(doc.outline)!==JSON.stringify(outline)&&!await confirmImport('Discard unsaved changes?','Your last saved outline will still be available in Saved drafts.','Discard changes'))return;
     doc=null;setup();
   };
   el('Start').onclick=()=>run(async()=>{
@@ -136,7 +381,7 @@
     }
     const text=el('Text').value.trim();
     let bytes=new Blob([text]).size;
-    for(const f of el('Files').files){
+    for(const f of selectedFiles){
       bytes+=f.size;
       if(bytes>12000000)throw Error('Choose smaller files. The upload limit is 12 MB total.');
       const data=await new Promise((resolve,reject)=>{
@@ -149,7 +394,7 @@
     }
     if(text)items.push({kind:'text',text});
     if(!items.length)throw Error('Add a link, file or pasted notes first.');
-    const body={action:'import',items,mode:el('Mode').value};
+    const body={action:'import',items,mode:el('ModeSmart').checked?'smart':'quick'};
     if(new Blob([JSON.stringify(body)]).size>18000000)throw Error('Split the upload into smaller batches.');
     openDraft(await job(body));
   });
@@ -202,9 +447,11 @@
       seen.set(u.source,pos);
     }
     for(const [i,c] of [...cs,null].entries()){
-      const box=node(rows,'section');
+      const box=node(rows,'section');box.className='imp-chapter'+(c?'':' is-excluded');
       if(c){
-        const title=node(box,'input');title.value=c.title;title.maxLength=180;title.size=35;title.disabled=c.locked;
+        const header=node(box,'div');header.className='imp-chapter-header';
+        const handle=node(header,'span');handle.className='imp-grip';handle.innerHTML=icon('grip');
+        const title=node(header,'input');title.value=c.title;title.maxLength=180;title.size=35;title.disabled=c.locked;
         title.setAttribute('aria-label','Chapter '+(i+1));
         title.oninput=()=>{
           if(!title.dataset.edited){undo.push(structuredClone(outline));title.dataset.edited='1'}
@@ -212,14 +459,14 @@
           bar.querySelector('button').disabled=false;bar.querySelectorAll('button')[1].disabled=true;
         };
         title.onblur=()=>delete title.dataset.edited;
-        button(box,c.locked?'Unlock':'Lock',()=>change(()=>c.locked=!c.locked),!c.units.length);
+        button(header,c.locked?'Unlock':'Lock',()=>change(()=>c.locked=!c.locked),!c.units.length);
         const reorder=j=>{if(j!==i&&!c.locked&&!cs[j].locked)change(()=>cs.splice(j,0,cs.splice(i,1)[0]))};
-        const handle=node(box,'span',' ⠿ ');
+        const chapterActions=node(box,'div');chapterActions.className='imp-chapter-actions';
         if(!c.locked)draggable(handle,{chapter:i},d=>{if(d.chapter!=null)reorderFrom(d.chapter)});
         function reorderFrom(j){if(!cs[j].locked)change(()=>cs.splice(i,0,cs.splice(j,1)[0]))}
-        for(const j of [i-1,i+1])button(box,j<i?'↑':'↓',()=>reorder(j),c.locked||!cs[j]||cs[j].locked);
-        button(box,'Merge ↓',()=>change(()=>c.units.push(...cs.splice(i+1,1)[0].units)),c.locked||!cs[i+1]||cs[i+1].locked);
-        button(box,'Exclude chapter',()=>change(()=>outline.excluded.push(...cs.splice(i,1)[0].units)),c.locked||cs.length===1);
+        for(const j of [i-1,i+1])button(chapterActions,j<i?'↑ Move up':'↓ Move down',()=>reorder(j),c.locked||!cs[j]||cs[j].locked);
+        button(chapterActions,'Merge ↓',()=>change(()=>c.units.push(...cs.splice(i+1,1)[0].units)),c.locked||!cs[i+1]||cs[i+1].locked);
+        button(chapterActions,'Exclude chapter',()=>change(()=>outline.excluded.push(...cs.splice(i,1)[0].units)),c.locked||cs.length===1);
         box.ondragover=e=>e.preventDefault();
         box.ondrop=e=>{e.preventDefault();if(drag?.id)move(drag.id,c);else if(drag&&!c.locked)reorderFrom(drag.chapter);drag=null};
       }else node(box,'strong','Excluded');
@@ -237,21 +484,22 @@
             check();
             const offset=Array.from(text.value.slice(0,text.selectionStart)).length;
             if(!offset||offset===Array.from(text.value).length)throw Error('Place the cursor between two passages.');
-            if(!confirm('Save this split and current changes? This starts a new undo history.')){msg('');return}
+            if(!await confirmImport('Save topic split?','This saves your current changes and starts a new undo history.','Save split')){msg('');return}
             const book=el('Book').value;
             openDraft(await job({...payload('split'),unit:id,offset}));
             el('Book').value=book;
           }));
         }
-        const select=node(detail,'select');
+        const topicActions=node(detail,'div');topicActions.className='imp-topic-actions';
+        const select=node(topicActions,'select');select.setAttribute('aria-label','Move topic to chapter');
         node(select,'option','Move to…');
         [...cs,null].forEach((dest,k)=>{
           if(dest!==c&&!dest?.locked)node(select,'option',dest?.title||'Excluded').value=k;
         });
         select.onchange=()=>{if(select.selectedIndex)move(id,cs[+select.value])};
-        button(detail,'↑',()=>move(id,c,ids[j-1]),!j);
-        button(detail,'↓',()=>move(id,c,ids[j+2]),j===ids.length-1);
-        if(c&&j)button(detail,'Split here',()=>change(()=>cs.splice(i+1,0,{title:c.title.slice(0,160)+' · '+(cs.length+1),units:ids.splice(j),locked:false})),cs.length>=60);
+        button(topicActions,'↑',()=>move(id,c,ids[j-1]),!j);
+        button(topicActions,'↓',()=>move(id,c,ids[j+2]),j===ids.length-1);
+        if(c&&j)button(topicActions,'Split here',()=>change(()=>cs.splice(i+1,0,{title:c.title.slice(0,160)+' · '+(cs.length+1),units:ids.splice(j),locked:false})),cs.length>=60);
       });
     }
   }
@@ -272,8 +520,9 @@
         node(line,'summary',c.title+' · '+c.units.length+' topics');
         for(const id of c.units)node(line,'small',units.get(id).location+' · '+units.get(id).text.slice(0,150));
       }
-      button(box,'Apply proposal',()=>change(()=>outline=proposal));
-      button(box,'Discard',()=>box.hidden=true);
+      const actions=node(box,'div');actions.className='imp-action-row';
+      button(actions,'Apply proposal',()=>change(()=>outline=proposal)).className='primary';
+      button(actions,'Discard',()=>box.hidden=true);
       box.scrollIntoView({block:'nearest'});
     });
   }
@@ -286,7 +535,7 @@
   el('Reference').onclick=()=>run(()=>save(doc.anchor?'detach':'reference'));
   el('Generate').onclick=()=>run(async()=>{
     check();
-    if(!confirm('Generate '+outline.chapters.length+' boards in '+el('Book').value+'? '+outline.excluded.length+' topics excluded. Gemini usage may incur charges.')){msg('');return}
+    if(!await confirmImport('Generate whiteboards?',outline.chapters.length+' boards will be created in '+el('Book').value+'. '+outline.excluded.length+' topics will be excluded. Gemini usage may incur charges.','Generate boards')){msg('');return}
     await save();
     const result=await job({...payload('generate'),approved:true});
     await loadRuns(result.ids[0]);dialog.close();
