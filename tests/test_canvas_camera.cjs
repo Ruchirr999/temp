@@ -25,7 +25,7 @@ test('zoom keeps the world point beneath pointer fixed at every scale', () => {
 });
 test('mobile viewport reduces first-note zoom and limits it to supported range', () => {
   assert.equal(camera.fitZoom({width:640,height:280},{width:376,height:720}),.5);
-  assert.equal(camera.fitZoom({width:1e7,height:1e7},{width:376,height:720}),.25);
+  assert.equal(camera.fitZoom({width:1e7,height:1e7},{width:376,height:720}),.05);
 });
 test('personal notes start centered and avoid covering existing notes', () => {
   const point={x:0,y:0};
@@ -47,4 +47,33 @@ test('stroke eraser sweeps continuously across fast moves and detects clicks nea
   assert.equal(camera.strokeHitsSweep(stroke,[8,0],[8,0],6),true);
   assert.equal(camera.strokeHitsSweep(stroke,[20,0],[20,0],6),false);
   assert.equal(camera.strokeHitsSweep({width:2,points:[[0,0]]},[-4,0],[4,0],1),true);
+});
+test('new brush strokes have the requested screen thickness at every zoom',()=>{
+  for(const zoom of [.05,.25,.5,1,2,3]){
+    assert.ok(Math.abs(camera.brushWidth(3,zoom)*zoom-3)<1e-8);
+    const view={x:-250,y:312,zoom},world={x:-19.2,y:100.7};
+    const screen=camera.screenAt(view,world),point=camera.worldAt(view,screen);
+    assert.ok(Math.abs(point.x-world.x)<1e-8&&Math.abs(point.y-world.y)<1e-8);
+  }
+});
+test('partial eraser cuts a crossing stroke into two independent fragments',()=>{
+  const stroke={width:2,points:[[-30,0],[30,0]]};
+  const fragments=camera.clipStroke(stroke,[0,-10],[0,10],4);
+  assert.equal(fragments.length,2);
+  assert.ok(fragments[0].at(-1)[0]<-4.99);
+  assert.ok(fragments[1][0][0]>4.99);
+  assert.equal(camera.clipStroke(stroke,[100,0],[100,0],2).length,1);
+});
+test('lasso includes a crossing stroke and a card containing the polygon',()=>{
+  const poly=[[-5,-5],[5,-5],[5,5],[-5,5]];
+  assert.equal(camera.strokeIntersectsPolygon({width:1,points:[[-10,0],[10,0]]},poly),true);
+  assert.equal(camera.rectIntersectsPolygon({x:-20,y:-20,width:40,height:40},poly),true);
+  assert.equal(camera.rectIntersectsPolygon({x:30,y:30,width:40,height:40},poly),false);
+});
+test('fit all and snapping handle negative positions',()=>{
+  const b=camera.extent([{x:-100,y:20,width:50,height:100},{x:900,y:-250,width:100,height:40}]);
+  assert.deepEqual(b,{x:-100,y:-250,width:1100,height:370});
+  const snapped=camera.snapPosition({x:3,y:100,width:100,height:100},[{x:0,y:10,width:40,height:40}],6);
+  assert.equal(snapped.x,0);
+  assert.deepEqual(camera.shapePoints('rect',[0,0],[10,8]),[[0,0],[10,0],[10,8],[0,8],[0,0]]);
 });

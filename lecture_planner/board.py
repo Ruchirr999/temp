@@ -1,6 +1,7 @@
 """User-owned additions and annotations, separate from lecture evidence."""
 from copy import deepcopy
 from uuid import uuid4
+import math
 from typing import Literal
 from pydantic import Field
 from .models import Record
@@ -10,7 +11,8 @@ from .block_records import CanvasBounds
 class Stroke(Record):
     id: str = Field(pattern=r'^[a-zA-Z0-9-]{1,64}$')
     color: str = Field(pattern=r'^#[0-9a-fA-F]{6}$')
-    width: float = Field(gt=0,le=50)
+    width: float = Field(gt=0,le=1000)
+    opacity: float | None = Field(default=None,ge=0.05,le=1)
     tool: Literal['pen','marker']
     points: list[tuple[float,float]] = Field(min_length=1,max_length=6000)
 
@@ -56,13 +58,61 @@ def change(data,p):
     by_id={b['id']:b for b in rows}
     if action=='ink':
         stroke=Stroke.model_validate(p['stroke'])
-        board.setdefault('ink',[]).append(stroke.model_dump(mode='json'))
+        board.setdefault('ink',[]).append(stroke.model_dump(mode='json',exclude_none=True))
     elif action=='erase':
         ids=p.get('ids',[target])
         if not isinstance(ids,list) or not ids or any(not isinstance(i,str) for i in ids):
             raise ValueError("Invalid stroke selection")
         removed=set(ids)
         board['ink']=[s for s in board.get('ink',[]) if s['id'] not in removed]
+    elif action=='replace_ink':
+        ids=p.get('ids')
+        if not isinstance(ids,list) or not ids or any(not isinstance(i,str) for i in ids):
+            raise ValueError("Invalid stroke selection")
+        replacement=[Stroke.model_validate(x).model_dump(mode='json',exclude_none=True) for x in p.get('strokes',[])]
+        original=board.get('ink',[])
+        keep=[s for s in original if s['id'] not in set(ids)]
+        all_ids=[s['id'] for s in keep+replacement]
+        if len(all_ids)!=len(set(all_ids)):
+            raise ValueError("Duplicate stroke ID")
+        board['ink']=keep+replacement
+    elif action=='move_selection':
+        dx,dy=p.get('dx'),p.get('dy')
+        if not all(isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) for v in (dx,dy)):
+            raise ValueError("Invalid movement")
+        notes,ink=p.get('block_ids',[]),p.get('stroke_ids',[])
+        if not all(isinstance(v,list) and all(isinstance(i,str) for i in v) for v in (notes,ink)):
+            raise ValueError("Invalid selection")
+        for bid in set(notes):
+            b=by_id[bid]
+            rec=next((r for r in data['block_records'] if r['local_id']==bid),None)
+            bounds=b.get('bounds') or rec['canvas_bounds']
+            bounds=CanvasBounds.model_validate({**bounds,'x':bounds['x']+dx,'y':bounds['y']+dy}).model_dump()
+            if 'bounds' in b: next(c for c in cards if c['id']==bid)['bounds']=bounds
+            else: rec['canvas_bounds']=bounds
+        for stroke in board.get('ink',[]):
+            if stroke['id'] in ink:
+                stroke['points']=[[x+dx,y+dy] for x,y in stroke['points']]
+                Stroke.model_validate(stroke)
+    elif action=='link':
+        source,destination=p.get('from'),p.get('to')
+        if source==destination or source not in by_id or destination not in by_id:
+            raise ValueError("Choose two different visible blocks")
+        connections=board.setdefault('connectors',[])
+        if not any(c['from']==source and c['to']==destination for c in connections):
+            connections.append({'id':str(uuid4()),'from':source,'to':destination})
+    elif action=='unlink':
+        if target not in by_id:raise ValueError("Unknown block")
+        board['connectors']=[c for c in board.get('connectors',[]) if target not in (c['from'],c['to'])]
+    elif action=='style':
+        if target not in by_id: raise ValueError("Unknown block")
+        style=board.setdefault('styles',{}).setdefault(target,{})
+        if 'tone' in p:
+            if p['tone'] not in ('default','mint','blue','lavender','amber','rose'): raise ValueError("Invalid note color")
+            style['tone']=p['tone']
+        if 'collapsed' in p:
+            if not isinstance(p['collapsed'],bool): raise ValueError("Invalid collapse state")
+            style['collapsed']=p['collapsed']
     elif action=='clear':
         board['ink']=[]
     elif action=='delete':
@@ -74,6 +124,7 @@ def change(data,p):
             title='Note',learning_objective='',evidence_ids=[],elements=[
                 dict(id='body',kind='note',objective='',body_markdown=body,key_points=[],evidence_ids=[])])
         card.update(id=str(uuid4()),order=1+max(b['order'] for b in data['plan']['blocks']+cards))
+        if action=='add' and p.get('kind')=='text':card['kind']='text'
         card['title']=card['title']+' (copy)' if action=='copy' else p['title'].strip() or 'Note'
         card['bounds']=CanvasBounds.model_validate(p['bounds']).model_dump()
         cards.append(card)

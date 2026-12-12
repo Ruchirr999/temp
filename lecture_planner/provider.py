@@ -4,6 +4,7 @@ import json
 import time
 import httpx
 from pathlib import Path
+from types import SimpleNamespace
 from .repair import clean_timestamps
 from google import genai
 from google.genai import types
@@ -31,7 +32,7 @@ class Gemini:
         self.usage = []
         self.request_count = 0
 
-    def generate(self, prompt, schema, video_url=None, raw_path=None, repair_allowed=True, completion_retry=True, video_range=None, budget=None, attachment=None):
+    def generate(self, prompt, schema, video_url=None, raw_path=None, repair_allowed=True, completion_retry=True, video_range=None, budget=None, attachment=None, on_chunk=None):
         # One request budget shared across retries and recursive repairs.
         budget = [6] if budget is None else budget
         parts = [types.Part(text=prompt)]
@@ -48,16 +49,32 @@ class Gemini:
             budget[0] -= 1
             self.request_count = getattr(self, "request_count", 0) + 1
             try:
-                response = self.client.models.generate_content(
-                    model=self.model, contents=types.Content(role='user', parts=parts),
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM,
-                        thinking_config=(types.ThinkingConfig(thinking_level="LOW") if self.model.startswith(("gemini-3","gemini-4")) else None),
-                        response_mime_type='application/json', response_json_schema=schema.model_json_schema(),
-                        max_output_tokens=32768,
-                    ),
+                contents=types.Content(role='user', parts=parts)
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM,
+                    thinking_config=(types.ThinkingConfig(thinking_level="LOW") if self.model.startswith(("gemini-3","gemini-4")) else None),
+                    response_mime_type='application/json', response_json_schema=schema.model_json_schema(),
+                    max_output_tokens=32768,
                 )
+                if on_chunk is None:
+                    response=self.client.models.generate_content(model=self.model,contents=contents,config=config)
+                else:
+                    on_chunk(None)
+                    pieces=[];candidates=[];usage=None
+                    iterator=self.client.models.generate_content_stream(model=self.model,contents=contents,config=config)
+                    try:
+                        for chunk in iterator:
+                            if chunk.candidates:candidates=chunk.candidates
+                            if chunk.usage_metadata:usage=chunk.usage_metadata
+                            if chunk.text:
+                                pieces.append(chunk.text);on_chunk(chunk.text)
+                    finally:
+                        close=getattr(iterator,'close',None)
+                        if close:close()
+                    response=SimpleNamespace(text=''.join(pieces),candidates=candidates,usage_metadata=usage)
                 break
+            except (BrokenPipeError,ConnectionResetError):
+                raise
             except Exception as exc:
                 # Provider messages can contain request data; never dump credentials or payloads.
                 code = getattr(exc, 'code', None)

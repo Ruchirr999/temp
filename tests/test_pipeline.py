@@ -201,3 +201,21 @@ def test_provider_retries_transient_504(monkeypatch):
     client.client=SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
     assert client.generate('test', LectureEvidence) == e
     assert len(calls) == 2
+
+
+def test_provider_streams_structured_content():
+    from types import SimpleNamespace
+    from google.genai import types
+    from lecture_planner.provider import Gemini
+    from lecture_planner.server import QueryReply
+    client=Gemini.__new__(Gemini)
+    client.model='gemini-3.5-flash-lite';client.usage=[];client.request_count=0;client.max_transient_attempts=1
+    content='{"sections":[{"heading":"Rule","points":["Point"],"block_ids":[],"supplementary":true}]}'
+    def stream(**kwargs):
+        for text in (content[:35],content[35:]):
+            yield SimpleNamespace(text=text,candidates=[SimpleNamespace(finish_reason=types.FinishReason.STOP)],usage_metadata=None)
+    client.client=SimpleNamespace(models=SimpleNamespace(generate_content_stream=stream))
+    chunks=[]
+    result=client.generate('test',QueryReply,on_chunk=chunks.append)
+    assert chunks[0] is None and ''.join(chunks[1:])==content
+    assert result.sections[0].heading=='Rule'

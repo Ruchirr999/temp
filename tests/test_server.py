@@ -606,3 +606,56 @@ def test_model_catalog_failed_jobs_and_bulk_erase(server_ctx):
         do('ink',stroke=dict(id=id,color='#009988',width=3,tool='pen',points=[[10,10],[12,20]]))
     assert [s['id'] for s in do('erase',ids=['a','c'])['board']['ink']]==['b']
     assert [s['id'] for s in do('undo')['board']['ink']]==['a','b','c']
+
+
+def test_workspace_styling_group_move_partial_erase_and_search(server_ctx):
+    handler,root=server_ctx
+    rid='legacy-run-1'
+    def do(action,**fields):
+        _,_,data=_dispatch(handler,'GET','/api/runs/'+rid)
+        code,_,reply=_dispatch(handler,'POST','/api/board',dict(action=action,run_id=rid,version=data.get('board_version',0),**fields))
+        assert code==200,reply
+        return _dispatch(handler,'GET','/api/runs/'+rid)[2]
+    before=_dispatch(handler,'GET','/api/runs/'+rid)[2]['block_records'][0]['canvas_bounds']
+    assert do('style',id='b1',tone='mint',collapsed=True)['board']['styles']['b1']=={'tone':'mint','collapsed':True}
+    stroke=dict(id='old',width=4,color='#123456',tool='pen',opacity=.75,points=[[0,0],[20,0]])
+    do('ink',stroke=stroke)
+    data=do('move_selection',block_ids=['b1'],stroke_ids=['old'],dx=-50,dy=30)
+    assert data['block_records'][0]['canvas_bounds']['x']==before['x']-50
+    assert data['board']['ink'][0]['points']==[[-50,30],[-30,30]]
+    part={**stroke,'id':'fragment','points':[[-50,30],[-45,30]]}
+    assert do('replace_ink',ids=['old'],strokes=[part])['board']['ink']==[part]
+    assert do('undo')['board']['ink'][0]['id']=='old'
+    status,_,results=_dispatch(handler,'GET','/api/search?q=derivative')
+    assert status==200 and results['matches'][0]['block_id']=='b1'
+
+
+def test_local_query_stream_and_attachment_validation(server_ctx):
+    import base64
+    from lecture_planner.query_attachments import partial_answer_preview,parse_attachment
+    handler,_=server_ctx
+    status,ct,body=_dispatch(handler,'POST','/api/query-stream',{'run_id':'legacy-run-1','query':'derivative'})
+    assert status==200 and 'ndjson' in ct
+    final=json.loads(body.strip())
+    assert final['type']=='final' and final['data']['answer']
+    assert partial_answer_preview('{"sections":[{"heading":"Power rule","points":["First","Incomplete')=='Power rule\n• First'
+    data=base64.b64encode(b'The formula is x squared').decode()
+    assert parse_attachment({'name':'notes.txt','mime_type':'text/plain','data':data})==(None,'The formula is x squared')
+    assert _dispatch(handler,'POST','/api/query-stream',{'run_id':'legacy-run-1','query':'help','attachment':{'name':'bad.zip','data':data}})[0]==400
+
+
+def test_text_box_and_linked_connectors(server_ctx):
+    handler,_=server_ctx
+    rid='legacy-run-1'
+    def do(action,**fields):
+        _,_,data=_dispatch(handler,'GET','/api/runs/'+rid)
+        status,_,reply=_dispatch(handler,'POST','/api/board',dict(action=action,run_id=rid,version=data.get('board_version',0),**fields))
+        assert status==200,reply
+        return _dispatch(handler,'GET','/api/runs/'+rid)[2]
+    state=do('add',kind='text',title='Remark',body='Text box',bounds=dict(x=300,y=100,width=320,height=180))
+    new=next(c for c in state['visible'] if c['title']=='Remark')
+    assert new['kind']=='text'
+    state=do('link',**{'from':'b1','to':new['id']})
+    assert state['board']['connectors'][0]['to']==new['id']
+    assert do('unlink',id='b1')['board']['connectors']==[]
+    assert len(do('undo')['board']['connectors'])==1
