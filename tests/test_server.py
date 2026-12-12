@@ -478,3 +478,24 @@ def test_import_endpoint(server_ctx):
     assert reply['status']=='done',reply
     assert post(action='list')['drafts'][0]['id']==reply['result']['draft']
     assert 'error' in post(action='poll',job='../invalid')
+
+
+def test_board_accepts_negative_world_coordinates(server_ctx):
+    handler,root=server_ctx
+    rid='legacy-run-1'
+    def do(action,**fields):
+        _,_,state=_dispatch(handler,'GET','/api/runs/'+rid)
+        code,_,reply=_dispatch(handler,'POST','/api/board',dict(action=action,run_id=rid,version=state.get('board_version',0),**fields))
+        assert code==200,reply
+        return _dispatch(handler,'GET','/api/runs/'+rid)[2]
+    bounds=dict(x=-480,y=-360,width=460,height=320)
+    state=do('layout',id='b1',bounds=bounds)
+    assert state['block_records'][0]['canvas_bounds']==bounds
+    state=do('add',title='Left of origin',body='Negative coordinates',bounds=bounds)
+    assert state['visible'][-1]['bounds']==bounds
+    stroke=dict(id='neg',width=3,color='#009988',tool='pen',points=[[-20,-30],[50,-65]])
+    assert do('ink',stroke=stroke)['board']['ink']==[stroke]
+    assert do('undo')['board'].get('ink',[])==[]
+    assert do('redo')['board']['ink']==[stroke]
+    status,_,js=_dispatch(handler,'GET','/canvas-camera.js')
+    assert status==200

@@ -64,7 +64,7 @@ Apply supabase/migrations/001_notebooks.sql in a new Supabase project. Configure
 
 Each signed-in account has a separate local directory under account-runs and Postgres JSONB notebook snapshots protected by owner policies. The server validates bearer tokens with Supabase Auth. Generation uploads on completion polling, so keep the page open. Edits use version-checked writes. Refresh after conflicts. Local-only lectures are not automatically imported. Diagram files and raw checkpoints stay on the original machine. This mode is for trusted local development. Deploying publicly still requires HTTPS, hardened session handling, quotas, a durable worker queue, private asset storage and live isolation tests.
 
-Use Edit on a card to request and preview an element change. Apply saves an explicit revision. Undo restores the preceding snapshot as a new revision. Drag corners to resize. Pinch on the canvas or use the zoom buttons. Ask uses the current lecture or selected blocks and recent questions. Without Gemini, lookup results are labelled local.
+Use Edit on a card to request and preview an element change. Apply saves an explicit revision. Undo restores the preceding snapshot as a new revision. Drag corners to resize. The first note opens at the center of the viewport. Pan the infinite whiteboard with a two-finger trackpad scroll, by dragging empty canvas space, or by holding Space while dragging. Pinch to zoom around the gesture position or use the zoom buttons. Click Home to return to the first note. New personal notes appear near the current view without covering existing cards. Ask uses the current lecture or selected blocks and recent questions. Without Gemini, lookup results are labelled local.
 
 ### Sidebar library
 

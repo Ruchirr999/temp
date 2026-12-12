@@ -549,8 +549,8 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
             parsed = urlparse(self.path)
             path = parsed.path
 
-            if path == '/imports.js':
-                return self._send_bytes(200,'text/javascript; charset=utf-8',(WEB_DIR/'imports.js').read_bytes())
+            if path in ('/imports.js', '/canvas-camera.js'):
+                return self._send_bytes(200,'text/javascript; charset=utf-8',(WEB_DIR/path[1:]).read_bytes())
             if path == '/' or path == '/index.html':
                 index_file = WEB_DIR / 'index.html'
                 if not index_file.is_file():
