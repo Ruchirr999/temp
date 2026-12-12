@@ -38,9 +38,17 @@ class RunStore:
         self.lock = threading.RLock()
         if self.path.exists():
             self.manifest = json.loads(self.path.read_text())
-            if self.manifest["config"] != config:
+            old = self.manifest["config"]
+            if {k:v for k,v in old.items() if k!="model"} != {k:v for k,v in config.items() if k!="model"}:
                 self.close()
-                raise ValueError("Resume configuration differs; use original settings or create a new run")
+                raise ValueError("Resume configuration differs; only the Gemini model may be switched")
+            if old.get("model") != config.get("model"):
+                # Existing checkpoints retain their producer model. Only failed or invalid stages run with the new model.
+                history = self.manifest.setdefault("model_history", [old.get("model")])
+                history.append(config.get("model"))
+                for name,stage in self.manifest["stages"].items():
+                    if name!="accessibility":stage.setdefault("model",old.get("model"))
+                self.manifest["config"]=config
         else:
             self.manifest = {"run_id": self.run.name, "config": config, "status": "created",
                              "execution_completed": False, "stages": {}}
@@ -69,27 +77,33 @@ class RunStore:
         Each stage owns a client (including repair calls); no shared usage cursor.
         Corrupt/invalid checkpoints are quarantined and regenerated.
         """
-        fingerprint = content_hash({"version": PIPELINE_VERSION, "stage": name,
-                                    "schema": schema.model_json_schema(), "inputs": inputs})
+        def fingerprint_for(args):
+            return content_hash({"version": PIPELINE_VERSION, "stage": name,
+                                 "schema": schema.model_json_schema(), "inputs": args})
+        fingerprint=fingerprint_for(inputs)
+        previous_model=self.manifest["stages"].get(name,{}).get("model")
+        acceptable={fingerprint}
+        if previous_model and isinstance(inputs,dict) and "model" in inputs:
+            acceptable.add(fingerprint_for({**inputs,"model":previous_model}))
         path = self.run / "checkpoints" / f"{name}.json"
         if path.exists():
             try:
                 cached = json.loads(path.read_text())
-                if cached["fingerprint"] != fingerprint:
+                if cached["fingerprint"] not in acceptable:
                     raise ValueError("stale checkpoint")
                 if cached.get("result_hash") != content_hash(cached["result"]):
                     raise ValueError("checkpoint content checksum mismatch")
                 result = schema.model_validate(cached["result"])
                 if check:
                     check(result)
-                self._record(name, status="completed", cache_hit=True, fingerprint=fingerprint)
+                self._record(name, status="completed", cache_hit=True, fingerprint=cached["fingerprint"])
                 return result
             except (OSError, KeyError, TypeError, ValueError):
                 path.rename(path.with_name(f"{name}.invalid-{uuid4().hex}.json"))
         with self.lock:
             attempt = self.manifest["stages"].get(name, {}).get("attempts", 0) + 1
         self._record(name, status="running", fingerprint=fingerprint, attempts=attempt,
-                     cache_hit=False, error=None)
+                     cache_hit=False, error=None, model=inputs.get("model") if isinstance(inputs,dict) else None)
         started = time.monotonic()
         client = None
         usage = []

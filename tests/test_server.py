@@ -583,3 +583,26 @@ def test_image_note_provider_error_and_unreadable(server_ctx,monkeypatch):
     FakeGemini.code=None
     status,_,reply=_dispatch(handler,'POST','/api/note-image',payload)
     assert status==422 and 'clearer' in reply['error']
+
+
+def test_model_catalog_failed_jobs_and_bulk_erase(server_ctx):
+    from lecture_planner.runtime import PIPELINE_VERSION
+    handler,root=server_ctx
+    _,_,config=_dispatch(handler,'GET','/api/config')
+    assert {'gemini-3.8-flash','gemini-3.5-flash-lite'}<={m['id'] for m in config['models']}
+    failed=root/'failed-run';failed.mkdir()
+    (failed/'manifest.json').write_text(json.dumps({'config':{'pipeline_version':PIPELINE_VERSION,
+        'model':'gemini-3-flash-preview','chapter_id':'Review','url':'https://www.youtube.com/watch?v=abcdefghijk'},
+        'status':'failed','execution_completed':False}))
+    _,_,runs=_dispatch(handler,'GET','/api/runs')
+    assert runs['resumable'][0]['run_id']=='failed-run'
+    rid='legacy-run-1'
+    def do(action,**fields):
+        _,_,data=_dispatch(handler,'GET','/api/runs/'+rid)
+        code,_,reply=_dispatch(handler,'POST','/api/board',dict(action=action,run_id=rid,version=data.get('board_version',0),**fields))
+        assert code==200,reply
+        return _dispatch(handler,'GET','/api/runs/'+rid)[2]
+    for id in ('a','b','c'):
+        do('ink',stroke=dict(id=id,color='#009988',width=3,tool='pen',points=[[10,10],[12,20]]))
+    assert [s['id'] for s in do('erase',ids=['a','c'])['board']['ink']]==['b']
+    assert [s['id'] for s in do('undo')['board']['ink']]==['a','b','c']

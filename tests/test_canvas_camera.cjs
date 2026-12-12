@@ -35,3 +35,16 @@ test('personal notes start centered and avoid covering existing notes', () => {
   assert.ok(next.y+next.height+24<=initial.y||initial.y+initial.height+24<=next.y||
     next.x+next.width+24<=initial.x||initial.x+initial.width+24<=next.x);
 });
+test('marquee selects strokes that cross the rectangle including thick lines and negative world coordinates',()=>{
+  const stroke={width:4,points:[[-100,0],[100,0]]};
+  assert.equal(camera.strokeIntersectsRect(stroke,{x:-5,y:-5,width:10,height:10}),true);
+  assert.equal(camera.strokeIntersectsRect(stroke,{x:-5,y:1,width:10,height:10}),true);
+  assert.equal(camera.strokeIntersectsRect(stroke,{x:-5,y:20,width:10,height:10}),false);
+});
+test('stroke eraser sweeps continuously across fast moves and detects clicks near thick ink',()=>{
+  const stroke={width:6,points:[[0,-100],[0,100]]};
+  assert.equal(camera.strokeHitsSweep(stroke,[-50,0],[50,0],2),true);
+  assert.equal(camera.strokeHitsSweep(stroke,[8,0],[8,0],6),true);
+  assert.equal(camera.strokeHitsSweep(stroke,[20,0],[20,0],6),false);
+  assert.equal(camera.strokeHitsSweep({width:2,points:[[0,0]]},[-4,0],[4,0],1),true);
+});

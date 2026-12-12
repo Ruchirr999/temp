@@ -52,7 +52,7 @@ class Gemini:
                     model=self.model, contents=types.Content(role='user', parts=parts),
                     config=types.GenerateContentConfig(
                         system_instruction=SYSTEM,
-                        thinking_config=(types.ThinkingConfig(thinking_level="LOW") if self.model.startswith("gemini-3") else None),
+                        thinking_config=(types.ThinkingConfig(thinking_level="LOW") if self.model.startswith(("gemini-3","gemini-4")) else None),
                         response_mime_type='application/json', response_json_schema=schema.model_json_schema(),
                         max_output_tokens=32768,
                     ),

@@ -87,8 +87,13 @@ def finalize(run, config, evidence, plan, audit, store, factory=None, demo=False
                    review_issues=len(audit.issues), missing_timestamps=sum(not e.spans and e.modality!="imported" for e in evidence.evidence),
                    pending_diagrams=sum(a["status"]=="pending_generation" for a in assets),
                    coverage_fraction=len(covered)/len(evidence.evidence))
-    records = build_block_records(plan, run.name, config.get("notebook_id"), config.get("chapter_id"), config["model"])
-    result = {"schema_version": SCHEMA_VERSION, "status": status, "source": config, "evidence": evidence.model_dump(mode="json"),
+    source=dict(config)
+    models=sorted({stage["model"] for stage in store.manifest["stages"].values() if stage.get("model") and stage.get("status")=="completed"})
+    if store.manifest.get("model_history"):
+        source["model_history"]=store.manifest["model_history"]
+        source["generation_models"]=models
+    records = build_block_records(plan, run.name, config.get("notebook_id"), config.get("chapter_id"), "mixed" if len(models)>1 else config["model"])
+    result = {"schema_version": SCHEMA_VERSION, "status": status, "source": source, "evidence": evidence.model_dump(mode="json"),
               "plan": plan.model_dump(mode="json"), "audit": audit.model_dump(mode="json"),
               "block_records": records, "diagram_assets": assets, "metrics": metrics}
     result = RunResult.model_validate(result).model_dump(mode="json", exclude_unset=True)

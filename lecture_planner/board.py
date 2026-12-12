@@ -58,7 +58,11 @@ def change(data,p):
         stroke=Stroke.model_validate(p['stroke'])
         board.setdefault('ink',[]).append(stroke.model_dump(mode='json'))
     elif action=='erase':
-        board['ink']=[s for s in board.get('ink',[]) if s['id']!=target]
+        ids=p.get('ids',[target])
+        if not isinstance(ids,list) or not ids or any(not isinstance(i,str) for i in ids):
+            raise ValueError("Invalid stroke selection")
+        removed=set(ids)
+        board['ink']=[s for s in board.get('ink',[]) if s['id'] not in removed]
     elif action=='clear':
         board['ink']=[]
     elif action=='delete':

@@ -24,6 +24,7 @@ from .block_records import BlockRecord, BlockRevision, CanvasBounds, build_block
 from .models import BlockPlan, LectureEvidence, NoteBlock
 from .runtime import save, PIPELINE_VERSION
 from .image_notes import MAX_IMAGE_BODY
+from .model_catalog import catalog, DEFAULT_MODEL
 
 WEB_DIR = Path(__file__).resolve().parent / 'web'
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -389,7 +390,8 @@ class JobManager:
             manifest = _manifest_status(run_dir) if run_dir else {}
             if manifest.get('config', {}).get('pipeline_version') != PIPELINE_VERSION:
                 raise ValueError('Only existing v2 runs can be resumed')
-            cmd = ['--resume', str(run_dir), '--workers', str(workers)]
+            model=(payload.get('model') or manifest['config'].get('model') or DEFAULT_MODEL).strip()
+            cmd = ['--resume', str(run_dir), '--workers', str(workers), '--model', model]
             run_id = resume_id
             url = manifest['config']['url']
             demo = manifest['config'].get('demo', False)
@@ -401,7 +403,7 @@ class JobManager:
             if not demo:
                 _, url = normalize_youtube(url)
             run_id = str(uuid4())
-            model = (payload.get('model') or os.getenv('GEMINI_MODEL', 'gemini-3-flash-preview')).strip()
+            model = (payload.get('model') or os.getenv('GEMINI_MODEL', DEFAULT_MODEL)).strip()
             language = (payload.get('language') or 'English').strip()
             cmd = ['--run-id', run_id, '--output', str(self.runs_dir), '--model', model,
                    '--language', language, '--workers', str(workers)]
@@ -417,7 +419,7 @@ class JobManager:
             cmd += ['--demo'] if demo else [url]
         job_id = str(uuid4())
         job = {'job_id':job_id, 'status':'queued', 'run_id':run_id, 'url':url, 'demo':demo,
-               'error':None, 'logs':'', 'can_resume':False}
+               'error':None, 'logs':'', 'can_resume':False, 'model':model}
         with self._lock:
             if any(j['status'] in ('queued','running') for j in self._jobs.values()):
                 raise ValueError('A lecture is already processing; wait for it to finish')
@@ -456,6 +458,10 @@ class JobManager:
             with self._lock:
                 job['status'] = 'failed'
                 job['error'] = 'Could not start processing. Check your local installation.'
+
+    def active_run_ids(self):
+        with self._lock:
+            return {j["run_id"] for j in self._jobs.values() if j["status"] in ("queued","running")}
 
     def get(self, job_id: str) -> dict | None:
         with self._lock:
@@ -575,7 +581,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 return
 
             if path=='/api/config':
-                return self._send_json(200,settings or {})
+                return self._send_json(200,{**(settings or {}),'models':catalog(),'default_model':os.getenv('GEMINI_MODEL',DEFAULT_MODEL)})
             if not self._session():
                 return
             if self.account and path=='/api/runs':
@@ -584,7 +590,21 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 except Exception:
                     return self._send_json(503,{'error':'Cloud restore failed. Check database migration.'})
             if path == '/api/runs':
-                self._send_json(HTTPStatus.OK, list_runs(self.root))
+                result=list_runs(self.root)
+                result["resumable"]=[]
+                active=self.manager.active_run_ids()
+                if self.root.exists():
+                    for folder in self.root.iterdir():
+                        if not folder.is_dir() or folder.is_symlink() or not SAFE_ID_RE.fullmatch(folder.name) or folder.name in active:
+                            continue
+                        manifest=_manifest_status(folder)
+                        config=manifest.get("config",{})
+                        if config.get("pipeline_version")!=PIPELINE_VERSION or manifest.get("execution_completed") or manifest.get("status") not in ("failed","running","created"):
+                            continue
+                        result["resumable"].append({"run_id":folder.name,"model":config.get("model"),
+                            "title":config.get("chapter_id") or config.get("video_id") or folder.name,
+                            "status":manifest.get("status")})
+                self._send_json(HTTPStatus.OK,result)
                 return
 
             if path.startswith('/api/jobs/'):

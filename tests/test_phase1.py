@@ -347,3 +347,26 @@ def test_relevance_checkpoint_is_text_only_and_reused(tmp_path, monkeypatch):
     assert (run/"plan.before-relevance.json").exists()
     run_fake(tmp_path, monkeypatch, state, duration=60, resume=run)
     assert len([call for call in state["calls"] if call[0] == "RelevanceReview"]) == 1
+
+
+def test_model_switch_resume_preserves_valid_checkpoints(tmp_path,monkeypatch):
+    import lecture_planner.segmented as seg
+    monkeypatch.setattr(seg,"preflight_youtube",lambda _: Accessibility(status="accessible",reason="metadata",title="mock"))
+    state={"calls":[],"fail_once":True}
+    def run(model,resume=None):
+        return run_segmented(URL,120,model=model,output=tmp_path,segment_seconds=60,overlap=15,
+            workers=1,resume=resume,factory=lambda:FakeProvider(state))
+    with pytest.raises(SegmentFailures):run("first")
+    folder=next(tmp_path.iterdir())
+    before=len([c for c in state["calls"] if "s1.extract" in c[1]])
+    assert run("second",folder)==0
+    manifest=json.loads((folder/"manifest.json").read_text())
+    assert manifest["config"]["model"]=="second"
+    assert manifest["model_history"]==["first","second"]
+    assert manifest["stages"]["s1.extract"]["model"]=="first"
+    assert manifest["stages"]["s1.extract"]["cache_hit"]
+    assert manifest["stages"]["s2.extract"]["model"]=="second"
+    assert len([c for c in state["calls"] if "s1.extract" in c[1]])==before
+    result=json.loads((folder/"result.json").read_text())
+    assert result["source"]["generation_models"]==["first","second"]
+    assert result["block_records"][0]["revisions"][0]["model"]=="mixed"
