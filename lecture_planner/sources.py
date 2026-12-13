@@ -96,7 +96,7 @@ class Page(HTMLParser):
             self.parts.append(data)
 
 
-def website(url):
+def _public_page(url):
     u=urlsplit(url)
     if (u.scheme!='https' or not u.hostname or u.username is not None or u.password is not None
             or u.port not in (None,443) or '%' in u.hostname or len(url)>2048):
@@ -118,13 +118,45 @@ def website(url):
         if len(raw)>2000000:
             raise Problem('This page is too large. Paste the relevant section.')
         text=raw.decode(response.headers.get_content_charset() or 'utf-8',errors='replace')
-        if response.headers.get_content_type()=='text/plain':
-            return text
-        page=Page()
-        page.feed(text)
-        return ' '.join(page.parts)
+        return response.headers.get_content_type(),text
     finally:
         conn.close()
+
+
+def website(url):
+    mime,text=_public_page(url)
+    if mime=='text/plain':return text
+    page=Page();page.feed(text)
+    return ' '.join(page.parts)
+
+
+class LectureLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.videos=set()
+
+    def handle_starttag(self,tag,attrs):
+        if tag not in ('iframe','a','embed'):return
+        value=dict(attrs).get('src' if tag in ('iframe','embed') else 'href','')
+        if not value:return
+        if value.startswith('//'):value='https:'+value
+        try:
+            u=urlsplit(value)
+            if u.hostname in ('youtube-nocookie.com','www.youtube-nocookie.com'):
+                value='https://www.youtube.com'+u.path
+            _,url=normalize_youtube(value);self.videos.add(url)
+        except (ValueError,TypeError):pass
+
+
+def nptel_video(url):
+    host=urlsplit(url).hostname or ''
+    if not (host=='nptel.ac.in' or host.endswith('.nptel.ac.in')):
+        raise Problem('Use a public NPTEL lecture page.')
+    _,html=_public_page(url)
+    parser=LectureLinks();parser.feed(html)
+    if len(parser.videos)!=1:
+        raise Problem('This NPTEL page does not identify exactly one playable lecture. Open the specific lecture and paste its YouTube link, or upload an authorized recording.')
+    return next(iter(parser.videos))
 
 
 def office(raw,ext):

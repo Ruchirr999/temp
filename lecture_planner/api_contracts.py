@@ -30,7 +30,7 @@ class BoardCommand(BaseModel):
     command_id: str=Field(min_length=1,max_length=120)
     expected_board_version: int=Field(ge=0)
     action: Literal['ink','erase','replace_ink','move_selection','link','unlink','unlink_edge',
-                    'style','clear','delete','add','copy','write','layout','grid','undo','redo']
+                    'style','clear','delete','delete_selection','add','copy','write','layout','grid','undo','redo']
 
 
 def api_spec():

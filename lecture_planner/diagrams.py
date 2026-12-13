@@ -50,6 +50,19 @@ def render_scene(scene):
     return '\n'.join(chunks+['</svg>'])
 
 
+def diagram_needed(spec,evidence):
+    """Prefer source-grounded, instructionally useful visual relationships.
+    One generic label or a redundant unconnected list has no diagram value.
+    Explicit source diagram observations are always protected.
+    """
+    selected=[e for e in evidence.evidence if e.id in spec.evidence_ids]
+    if any(e.kind=='diagram' for e in selected): return True
+    if spec.connections: return True
+    kinds={e.kind for e in spec.elements}
+    if 'axis' in kinds and ('curve' in kinds or 'region' in kinds): return True
+    return False
+
+
 def export_diagrams(plan,evidence,url,run,client=None):
     out=Path(run)/'diagrams';out.mkdir(parents=True,exist_ok=True)
     artifacts=[]
@@ -64,6 +77,11 @@ def export_diagrams(plan,evidence,url,run,client=None):
            'status':'pending_generation','generator':VERSION,'model':model,'svg':None,'scene':None,'spec':f'{slug}.spec.json',
            'source_spans':[s for e in selected for s in e['spans']],'notes':list(d.unresolved_details),'constraints':d.constraints}
         (out/a['spec']).write_text(json.dumps(payload,indent=2))
+        if not diagram_needed(d,evidence):
+            a['status']='omitted_not_needed'
+            a['notes'].append('No substantive visual relationship in the specification; text retained.')
+            artifacts.append(a)
+            continue
         usage_start=len(getattr(client,'usage',[]))
         try:
             if scene_path.exists():scene=DiagramScene.model_validate_json(scene_path.read_text())

@@ -55,7 +55,7 @@ def chapter(root,draft,book,ch,units,model,language,factory,progress):
                 and not any(stage.get('status')=='pending' for stage in manifest.get('stages',{}).values())):
             return rid
     config=dict(schema_version=SCHEMA_VERSION,pipeline_version='import-1',notebook_id=book,
-        chapter_id=ch.title,url='',model=model,language=language,citations=refs,draft=draft)
+        chapter_id=ch.title,url='',model=model,language=language,citations=refs,draft=draft,note_style='code-v1')
     if (run/'manifest.json').exists():
         # Display labels are independent of generation identity. Honor the
         # original approved revision and permit a model change on resume.
@@ -94,7 +94,7 @@ def chapter(root,draft,book,ch,units,model,language,factory,progress):
             plan=store.stage(f'p{n}',BlockPlan,prompt,create,check,factory,
                              recover_raw=lambda p:repair_diagram_references(evidence,p))
             plan=ensure_instructional_elements(evidence,plan)
-            ap=author_prompt(evidence,plan,language)
+            ap=author_prompt(evidence,plan,language,code_guidance=config.get("note_style")=="code-v1")
             def author(client,path):
                 candidate=client.generate(ap,AuthoredNotes,raw_path=path)
                 return repair_authoring(candidate,plan,client,ap,path)
@@ -173,6 +173,9 @@ def execute(root,p,progress,factory=None):
         for item in items:
             if item['kind']=='playlist':
                 sources.extend(dict(kind='youtube',url=u) for u in playlist(item['url']))
+            elif item['kind']=='nptel':
+                from .sources import nptel_video
+                sources.append(dict(kind='youtube',url=nptel_video(item['url'])))
             else:
                 sources.append(item)
         if not 1<=len(sources)<=50:
@@ -199,16 +202,19 @@ def execute(root,p,progress,factory=None):
         clips=0
         def extract(*args,**kwargs):
             nonlocal clips
-            if 'video_range' in kwargs:
+            if 'video_range' in kwargs or kwargs.get('attachment',('',''))[0].startswith('video/'):
                 clips+=1
                 if clips>120:
                     raise Problem('Choose fewer videos. An import supports 120 six-minute clips.')
-                progress(f'Reading source {i} · clip starting at minute {kwargs["video_range"][0]//60}')
+                if 'video_range' in kwargs:progress(f'Reading source {i} · clip starting at minute {kwargs["video_range"][0]//60}')
             return generate(*args,**kwargs)
         for i,item in enumerate(sources,1):
             progress(f'Reading source {i} of {len(sources)}')
             try:
-                parts=parse(item,extract)
+                if item.get('kind')=='recording':
+                    from .recordings import read_recording
+                    parts=read_recording(root,item.get('recording_id'),extract,progress)
+                else:parts=parse(item,extract)
             except Exception as exc:
                 raise Problem(f'Source {i} · '+explain(exc)) from exc
             if parts[0].source in seen:

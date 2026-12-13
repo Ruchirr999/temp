@@ -151,7 +151,7 @@
         <div class="imp-source-grid">
           <section class="imp-section">
             <div class="imp-field-head">${icon('link')}<h3><label for="impUrls">Add links</label></h3></div>
-            <p class="imp-field-description">YouTube videos, playlists or public articles.</p>
+            <p class="imp-field-description">YouTube videos, public NPTEL lecture pages, playlists or public articles.</p>
             <textarea id="impUrls" rows="3" placeholder="https://www.youtube.com/watch?v=…"></textarea>
             <small class="imp-help">One URL per line. For a video, you can include its duration in seconds after a space.</small>
           </section>
@@ -170,11 +170,18 @@
             </div>
             <div><input type="file" multiple id="impFiles" accept=".md,.txt,.pdf,.docx,.pptx,.jpg,.jpeg,.webp,.png,.mp3,.wav,.mp4,.webm,.mov" hidden>
               <button type="button" class="imp-drop" id="impDrop" aria-label="Choose source files or drop files here">
-                ${icon('upload')}<span class="imp-drop-copy"><strong>Click to browse or drop files</strong><span>12 MB total</span></span>
+                ${icon('upload')}<span class="imp-drop-copy"><strong>Click to browse or drop files</strong><span>Documents: 12 MB total · recordings: up to 512 MB each</span></span>
               </button>
             </div>
           </div>
           <div id="impFileList" aria-live="polite"></div>
+          <div class="imp-action-row" style="margin-top:12px">
+            <button type="button" id="impCapture">Record a screen or tab</button>
+            <button type="button" id="impStopCapture" hidden>Stop recording</button>
+            <span id="impCaptureStatus" role="status"></span>
+          </div>
+          <div id="impSavedRecordings" aria-live="polite"></div>
+          <small class="imp-help">Record only material you have permission to capture. Select a tab and enable audio sharing if available. Nothing is uploaded until you prepare the outline.</small>
         </section>
         <section class="imp-section">
           <div class="imp-field-head">${icon('book')}<h3>Chapter organization</h3></div>
@@ -244,12 +251,80 @@
     el('Body').scrollTop=0;
   }
   const allowedExt=new Set(['md','txt','pdf','docx','pptx','jpg','jpeg','webp','png','mp3','wav','mp4','webm','mov']);
-  const maxBytes=12000000;
-  let selectedFiles=[];
+  const maxBytes=12000000,maxRecording=512*1024*1024;
+  const isRecording=f=>/\.(mp4|webm|mov)$/i.test(f.name);
+  const uploadedRecordings=new WeakMap();
+  let recorder=null,captureStream=null,captureBytes=0;
+  const b64=blob=>new Promise((resolve,reject)=>{
+    const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);
+    reader.onerror=()=>reject(Error('Could not read upload'));reader.readAsDataURL(blob);
+  });
+  async function recordingRequest(payload){
+    const r=await fetch('/api/recordings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data=await r.json();if(!r.ok)throw Error(data.error||'Recording upload failed');return data;
+  }
+  async function uploadRecording(file){
+    let id=uploadedRecordings.get(file);
+    if(!id){const created=await recordingRequest({action:'start',name:file.name,size:file.size});id=created.recording_id;uploadedRecordings.set(file,id)}
+    let {offset}=await recordingRequest({action:'status',recording_id:id});
+    while(offset<file.size){
+      msg('Uploading '+file.name+' · '+Math.round(100*offset/file.size)+'%');
+      const data=await b64(file.slice(offset,offset+2*1024*1024));
+      const next=await recordingRequest({action:'append',recording_id:id,offset,data});
+      if(next.offset<=offset)throw Error('Recording upload did not advance');
+      offset=next.offset;
+    }
+    return {kind:'recording',recording_id:id};
+  }
+  function stopCapture(){if(recorder&&recorder.state!=='inactive')recorder.stop();captureStream?.getTracks().forEach(t=>t.stop())}
+  el('StopCapture').onclick=stopCapture;
+  el('Capture').onclick=async()=>{
+    if(!navigator.mediaDevices?.getDisplayMedia||!window.MediaRecorder){msg('Screen capture is unavailable in this browser. Upload a saved recording instead.','error');return}
+    try{
+      captureStream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+      if(!dialog.open){captureStream.getTracks().forEach(t=>t.stop());captureStream=null;return}
+      const formats=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm','video/mp4'];
+      const mime=formats.find(m=>MediaRecorder.isTypeSupported(m));
+      if(!mime)throw Error('This browser cannot record a supported video format');
+      recorder=new MediaRecorder(captureStream,{mimeType:mime,videoBitsPerSecond:650000,audioBitsPerSecond:64000});
+      const parts=[];captureBytes=0;
+      recorder.ondataavailable=e=>{if(e.data.size){if(captureBytes+e.data.size>maxRecording){stopCapture();msg('Recording reached the size limit. The available portion can be imported.','error');return}parts.push(e.data);captureBytes+=e.data.size;el('CaptureStatus').textContent='Recording · '+fileSize(captureBytes)+(captureStream?.getAudioTracks().length?' · audio shared':' · no shared audio')}};
+      recorder.onstop=()=>{captureStream?.getTracks().forEach(t=>t.stop());captureStream=null;recorder=null;el('Capture').disabled=false;el('StopCapture').hidden=true;el('CaptureStatus').textContent='Recording stopped';if(parts.length){const ext=mime.startsWith('video/mp4')?'mp4':'webm';addFiles([new File(parts,'Screen recording '+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.'+ext,{type:mime})])}};
+      captureStream.getVideoTracks()[0].addEventListener('ended',stopCapture,{once:true});
+      el('Capture').disabled=true;el('StopCapture').hidden=false;el('CaptureStatus').textContent='Recording…'+(captureStream.getAudioTracks().length?'':' · no shared audio');
+      recorder.start(1000);
+    }catch(error){captureStream?.getTracks().forEach(t=>t.stop());captureStream=null;recorder=null;el('Capture').disabled=false;el('StopCapture').hidden=true;msg(error.message||'Screen capture cancelled','error')}
+  };
+  dialog.addEventListener('close',stopCapture);
+  let selectedFiles=[],selectedRecordingIds=new Set();
+  async function refreshRecordings(){
+    const list=el('SavedRecordings');list.replaceChildren();
+    const {recordings}=await recordingRequest({action:'list'});
+    if(!recordings.length)return;
+    node(list,'strong','Saved local recordings');
+    for(const r of recordings){
+      const row=node(list,'div');row.className='imp-file';
+      const title=node(row,'span',r.name+' · '+fileSize(r.offset)+(r.complete?'':' (incomplete)'));title.className='imp-file-info';
+      const toggle=button(row,selectedRecordingIds.has(r.recording_id)?'Selected':'Use',()=>{
+        if(selectedRecordingIds.has(r.recording_id))selectedRecordingIds.delete(r.recording_id);
+        else selectedRecordingIds.add(r.recording_id);
+        updateSummary();refreshRecordings().catch(e=>msg(e.message,'error'));
+      },!r.complete);
+      button(row,'Delete upload',async()=>{
+        if(!await confirmImport('Delete saved recording?', 'The local recording and prepared clips will be permanently removed. Generated notes are retained.','Delete upload'))return;
+        try{
+          await recordingRequest({action:'discard',recording_id:r.recording_id});
+          selectedRecordingIds.delete(r.recording_id);
+          for(const f of selectedFiles)if(uploadedRecordings.get(f)===r.recording_id)uploadedRecordings.delete(f);
+          updateSummary();await refreshRecordings();
+        }catch(error){msg(error.message,'error')}
+      });
+    }
+  }
   const fileSize=bytes=>bytes>=1000000?(bytes/1000000).toFixed(1)+' MB':Math.max(1,Math.ceil(bytes/1000))+' KB';
   function updateSummary(){
     const links=el('Urls').value.split('\n').filter(x=>x.trim()).length, text=!!el('Text').value.trim();
-    const pieces=[links?links+' '+(links===1?'link':'links'):'',selectedFiles.length?selectedFiles.length+' '+(selectedFiles.length===1?'file':'files'):'',text?'pasted notes':''].filter(Boolean);
+    const pieces=[links?links+' '+(links===1?'link':'links'):'',selectedFiles.length?selectedFiles.length+' '+(selectedFiles.length===1?'file':'files'):'',selectedRecordingIds.size?selectedRecordingIds.size+' saved recording(s)':'',text?'pasted notes':''].filter(Boolean);
     el('SelectionSummary').textContent=pieces.length?pieces.join(' · ')+' selected':'Add links, files or text to get started.';
     el('Start').disabled=!pieces.length;
   }
@@ -274,8 +349,11 @@
       if(!allowedExt.has(ext)){msg('Unsupported file: '+f.name,'error');return}
       if(!next.some(x=>x.name===f.name&&x.size===f.size&&x.lastModified===f.lastModified))next.push(f);
     }
-    if(next.reduce((n,f)=>n+f.size,0)+new Blob([el('Text').value.trim()]).size>maxBytes){
-      msg('Choose smaller files. The upload limit is 12 MB total.','error');return;
+    if(next.some(f=>isRecording(f)&&f.size>maxRecording)||next.filter(isRecording).length>2){
+      msg('Choose up to two recordings, each 512 MB or less.','error');return;
+    }
+    if(next.filter(f=>!isRecording(f)).reduce((n,f)=>n+f.size,0)+new Blob([el('Text').value.trim()]).size>maxBytes){
+      msg('Documents and pasted notes must fit within 12 MB total.','error');return;
     }
     selectedFiles=next;renderFiles();msg('');
   }
@@ -343,7 +421,7 @@
   }
   function setup(){
     run(async()=>{
-      showStage('sources');
+      showStage('sources');await refreshRecordings();
       const list=el('Drafts');list.replaceChildren();
       const heading=node(list,'div');heading.className='imp-drafts-head';heading.innerHTML=icon('folder')+' Saved drafts';
       const {drafts,active}=await request({action:'list'});
@@ -378,13 +456,16 @@
       let u;
       try{u=new URL(url)}catch{throw Error('Check the link on line '+(items.length+1))}
       const yt=/^(www\.|m\.)?(youtube\.com|youtu\.be)$/.test(u.hostname);
-      const kind=yt?(u.pathname==='/playlist'?'playlist':'youtube'):'web';
+      const nptel=u.hostname==='nptel.ac.in'||u.hostname.endsWith('.nptel.ac.in');
+      const kind=yt?(u.pathname==='/playlist'?'playlist':'youtube'):nptel?'nptel':'web';
       if(extra||length&&(kind!=='youtube'||!/^\d+$/.test(length)||+length<1))throw Error('Enter one URL per line and optional video duration in seconds.');
       items.push({kind,url,duration:length?+length:null});
     }
     const text=el('Text').value.trim();
     let bytes=new Blob([text]).size;
+    if(recorder)throw Error('Stop the recording before importing.');
     for(const f of selectedFiles){
+      if(isRecording(f)){items.push(await uploadRecording(f));continue}
       bytes+=f.size;
       if(bytes>12000000)throw Error('Choose smaller files. The upload limit is 12 MB total.');
       const data=await new Promise((resolve,reject)=>{
@@ -395,6 +476,7 @@
       });
       items.push({kind:'file',name:f.name,data});
     }
+    for(const id of selectedRecordingIds)if(!items.some(x=>x.recording_id===id))items.push({kind:'recording',recording_id:id});
     if(text)items.push({kind:'text',text});
     if(!items.length)throw Error('Add a link, file or pasted notes first.');
     const body={action:'import',items,mode:el('ModeSmart').checked?'smart':'quick'};

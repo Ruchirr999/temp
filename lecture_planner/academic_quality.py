@@ -182,12 +182,16 @@ def ensure_instructional_elements(evidence, plan):
     validate_plan(evidence,result)
     return result
 
-def author_prompt(evidence,plan,language):
+def author_prompt(evidence,plan,language,code_guidance=False):
     data={"plan":plan.model_dump(mode="json"),"evidence":evidence.model_dump(mode="json")}
     # Do not allow pre-existing model draft bodies to anchor the writer to short prose.
     for block in data["plan"]["blocks"]:
         for el in block["elements"]:el["body_markdown"]=None
-    return AUTHOR_PROMPT+language+"\nAUTHOR DATA:\n"+json.dumps(data,ensure_ascii=False)
+    guidance=("\nFor source-supported programming examples, preserve exact code and indentation in fenced "
+              "Markdown code blocks with language labels (e.g. python, cpp). Use inline backticks for identifiers. "
+              "Do not turn source code into prose, invent missing code, or use code fences for mathematics. "
+              "When only pseudocode is supported, label it as pseudocode.") if code_guidance else ""
+    return AUTHOR_PROMPT+language+guidance+"\nAUTHOR DATA:\n"+json.dumps(data,ensure_ascii=False)
 
 def expected_elements(plan):
     return {(b.id,el.id) for b in plan.blocks for el in b.elements}

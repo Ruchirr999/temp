@@ -215,7 +215,7 @@ def combine_audits(audits):
 
 def run_segmented(url_input, duration, model=None, language="English", output=Path("runs"), resume=None,
                   segment_seconds=360, overlap=15, prior_audit=None, notebook_id=None, chapter_id=None,
-                  workers=1, factory=None, max_repairs=3):
+                  workers=2, factory=None, max_repairs=3):
     video_id, url = normalize_youtube(url_input)
     from itertools import islice
     schedule = list(islice(windows(duration, segment_seconds, overlap), 201))
@@ -235,6 +235,10 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
               "language": language, "pipeline_version": PIPELINE_VERSION,
               "schema_version": SCHEMA_VERSION, "notebook_id": notebook_id, "chapter_id": chapter_id,
               "max_repairs": max_repairs, "prior_audit": prior}
+    if not resume or not (run/'manifest.json').exists():
+        config['note_style']='code-v1'
+    elif json.loads((run/'manifest.json').read_text())['config'].get('note_style'):
+        config['note_style']=json.loads((run/'manifest.json').read_text())['config']['note_style']
     store = RunStore(run, config)
     store.set_status("running", segments=schedule)
     print(f"Run: {run.resolve()}", flush=True)
@@ -281,7 +285,7 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
                         recover_raw=lambda p: repair_diagram_references(evidence,p))
         plan=ensure_instructional_elements(evidence,plan)
         save(run / f"{prefix}.outline.json",plan.model_dump(mode="json"))
-        ap=author_prompt(evidence,plan,language)
+        ap=author_prompt(evidence,plan,language,code_guidance=config.get("note_style")=="code-v1")
         def safe_author_output(candidate):
             if len(authored_subset(candidate,plan).elements)!=len(candidate.elements):
                 raise ValueError("Author returned invalid or duplicate element references")
@@ -378,20 +382,22 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
                 window=(round(start,3),round(end,3))
                 recovery_windows.setdefault(window,[]).append(focus)
         recovery=[]
-        for window,focuses in recovery_windows.items():
+        repair_items=list(recovery_windows.items())[:max_repairs]
+        def repair_one(item):
+            index,(window,focuses)=item
             start,end=window
             focus="; ".join(dict.fromkeys(focuses))
-            prefix = f"fix{len(recovery)+1}"
-            if len(recovery) >= max_repairs:
-                break
             try:
-                groups.append(extract_plan(prefix, start, end, focus))
-                recovery.append({"window": window, "focus": focus, "status": "completed"})
+                group=extract_plan(f"fix{index+1}",start,end,focus)
+                return group,{"window":window,"focus":focus,"status":"completed"}
             except Exception as exc:
-                if getattr(exc, "code", None) == 429:
-                    raise
-                recovery.append({"window": window, "focus": focus, "status": "failed", "error": type(exc).__name__})
-        if recovery:
+                if getattr(exc,"code",None)==429:raise
+                return None,{"window":window,"focus":focus,"status":"failed","error":type(exc).__name__}
+        recovered=parallel_ordered(list(enumerate(repair_items)),repair_one,workers) if repair_items else []
+        for group,detail in recovered:
+            recovery.append(detail)
+            if group is not None:groups.append(group)
+        if any(r["status"]=="completed" for r in recovery):
             evidence, plan = merge(groups)
             plan, consolidation=consolidate_neighboring_topics(evidence,plan)
             save(run/"consolidation.json",consolidation)

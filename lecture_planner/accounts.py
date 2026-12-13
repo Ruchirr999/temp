@@ -44,7 +44,7 @@ class Account:
         return response.json()
 
     def restore(self,root):
-        from .output import RunResult
+        from .manual_board import validate_saved
         from .server import _notebook_write_lock
         rows=self.request('GET','/rest/v1/lecture_notebooks?select=run_id,version,snapshot')
         for row in rows:
@@ -55,7 +55,7 @@ class Account:
                 version=snapshot_version(folder)
                 if version is not None and version>=row['version']:
                     continue
-                data=RunResult.model_validate(row['snapshot']).model_dump(mode='json')
+                data=validate_saved(row['snapshot'])
                 if not (folder/'result.json').exists():
                     save(folder/'result.json',data)
                 save(folder/'notebook.json',data)

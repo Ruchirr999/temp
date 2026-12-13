@@ -34,6 +34,11 @@ def snapshot(data):
     return {k:v for k,v in data.items() if k not in ('history','board_version','evidence','diagram_assets')}
 
 
+def history_state(data):
+    history=data.get('history',{})
+    return {'can_undo':bool(history.get('undo')), 'can_redo':bool(history.get('redo'))}
+
+
 def remember(data,old):
     history=data.setdefault('history',{})
     history['undo']=(history.get('undo',[])+[old])[-30:]
@@ -44,7 +49,8 @@ def remember(data,old):
 def change(data,p):
     action=p['action']
     if action in ('undo','redo'):
-        history=data['history']
+        history=data.get('history',{})
+        if not history.get(action): raise ValueError('Nothing to '+action)
         previous=deepcopy(history[action].pop())
         recent=deepcopy(data.get('source',{}).get('recent_board_commands',{}))
         # Undo/redo restores content and geometry, never rewinds revision identity.
@@ -145,15 +151,23 @@ def change(data,p):
             style['collapsed']=p['collapsed']
     elif action=='clear':
         board['ink']=[]
-    elif action=='delete':
-        board.setdefault('hidden',[]).append(by_id[target]['id'])
+    elif action in ('delete','delete_selection'):
+        targets=[target] if action=='delete' else p.get('block_ids',[])
+        strokes=[] if action=='delete' else p.get('stroke_ids',[])
+        if not all(isinstance(v,list) and all(isinstance(i,str) for i in v) for v in (targets,strokes)):
+            raise ValueError('Invalid selection')
+        if not (targets or strokes) or not set(targets)<=by_id.keys() or not set(strokes)<={s['id'] for s in board.get('ink',[])}:
+            raise ValueError('Selection changed')
+        board.setdefault('hidden',[]).extend(dict.fromkeys(targets))
+        board['connectors']=[c for c in board.get('connectors',[]) if c['from'] not in targets and c['to'] not in targets]
+        board['ink']=[s for s in board.get('ink',[]) if s['id'] not in strokes]
     elif action in ('add','copy'):
         body=p.get('body','')
         if not isinstance(body,str): raise ValueError()
         card=deepcopy(by_id[target]) if action=='copy' else dict(
             title='Note',learning_objective='',evidence_ids=[],elements=[
                 dict(id='body',kind='note',objective='',body_markdown=body,key_points=[],evidence_ids=[])])
-        card.update(id=str(uuid4()),order=1+max(b['order'] for b in data['plan']['blocks']+cards))
+        card.update(id=str(uuid4()),order=1+max((b['order'] for b in data['plan']['blocks']+cards),default=0))
         if action=='add' and p.get('kind')=='text':card['kind']='text'
         card['title']=card['title']+' (copy)' if action=='copy' else p['title'].strip() or 'Note'
         card['bounds']=CanvasBounds.model_validate(p['bounds']).model_dump()
