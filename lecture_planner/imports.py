@@ -12,6 +12,7 @@ from .sources import video_length,Readings,parse,playlist,Unit,Problem,explain
 from .outlines import Outline,Chapter,validate,suggest,regroup
 from .runtime import RunStore,save,SCHEMA_VERSION
 from .provider import Gemini
+from .model_catalog import default_model
 from .prompts import PLAN
 from .output import finalize
 from .segmented import merge
@@ -93,7 +94,7 @@ def chapter(root,draft,book,ch,units,model,language,factory,progress):
 
 def execute(root,p,progress,factory=None):
     action=p['action']
-    model=os.getenv('GEMINI_MODEL','gemini-3-flash-preview')
+    model=default_model()
     factory=factory or (lambda:Gemini(model))
     if action not in {'import','save','generate','load','split','suggest','count','reference','detach'}:
         raise Problem('Choose an available import action.')

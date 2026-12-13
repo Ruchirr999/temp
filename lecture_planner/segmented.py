@@ -9,6 +9,7 @@ from uuid import uuid4
 from dotenv import load_dotenv
 from .models import LectureEvidence, BlockPlan, Audit, AuditIssue, Gap, Span, RecoveryAudit, Record
 from .provider import Gemini
+from .model_catalog import default_model
 from .planning import validate_or_repair_plan
 from .validation import normalize_youtube, validate_evidence, validate_plan, normalize_audit, validate_audit, uncovered_topics
 from .prompts import EXTRACT, PLAN, AUDIT
@@ -222,7 +223,7 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
         raise ValueError("Too many segments; choose a reasonable segment duration")
     if not 0 <= max_repairs <= 10:
         raise ValueError("max_repairs must be in 0..10")
-    model = model or os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
+    model = model or default_model()
     workers = max(1, min(8, int(workers or 1)))
     factory = factory or (lambda: Gemini(model))
     prior = json.loads(Path(prior_audit).read_text()) if prior_audit else None

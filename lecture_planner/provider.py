@@ -3,7 +3,6 @@ import re
 import json
 import time
 import threading
-import hashlib
 import httpx
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +10,8 @@ from .repair import clean_timestamps
 from google import genai
 from google.genai import types
 from .prompts import SYSTEM
-from .model_catalog import fallback_candidates
+from .model_catalog import fallback_candidates, route_candidates, AUTO_MODEL, DEFAULT_MODEL
+from .quota import QuotaLedger, estimate_input_tokens, quota_project_key, seconds_until_daily_reset, MAX_WAIT
 
 DEFAULT_TIMEOUT_MS = 600_000
 TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
@@ -51,11 +51,12 @@ class Gemini:
         key = os.getenv('GEMINI_API_KEY')
         if not key:
             raise ValueError('Set GEMINI_API_KEY in .env using a free-tier Google AI Studio project. Do not paste it into chat.')
-        self.model = model
+        self.model = DEFAULT_MODEL if model==AUTO_MODEL else model
         self.requested_model = model
         self.candidates = fallback_candidates(model)
-        self.cooldowns = _COOLDOWNS
-        self.pool_key = hashlib.sha256(key.encode()).hexdigest()
+        self.quota_ledger = QuotaLedger()
+        self.cooldowns = self.quota_ledger
+        self.pool_key = quota_project_key(key)
         self.model_attempts = []
         self.model_switches = []
         self.response_models = []
@@ -67,21 +68,41 @@ class Gemini:
         self.usage = []
         self.request_count = 0
 
+    def _set_model(self, model, reason):
+        if model==self.model:return
+        old=self.model
+        self.model=model
+        self.model_switches.append({"from":old,"to":model,"reason":reason})
+        print(f"Gemini auto-switch: {old} → {model} ({reason})",flush=True)
+
     def _switch_model(self, reason):
         candidates = getattr(self, "candidates", (self.model,))
         if len(candidates) < 2:
             return False
         for candidate in candidates:
             if candidate != self.model and self.cooldowns.available(self.pool_key, candidate):
-                old = self.model
-                self.model = candidate
-                self.model_switches.append({"from": old, "to": candidate, "reason": reason})
-                print(f"Gemini auto-switch: {old} → {candidate} ({reason})", flush=True)
+                self._set_model(candidate,reason)
                 return True
         return False
 
+    def _reserve_request(self, candidates, estimate, wait_budget):
+        while True:
+            decision=self.quota_ledger.reserve_first(self.pool_key,candidates,estimate)
+            if decision.reservation:
+                picked=decision.reservation.model
+                self._set_model(picked,"task routing" if picked==candidates[0] else "local quota budget")
+                return decision.reservation
+            if decision.wait_seconds>wait_budget[0] or decision.wait_seconds>MAX_WAIT:
+                error=RuntimeError(f"Gemini local quota scheduler cannot reserve this request ({decision.reason}); resume after capacity returns or use a shorter source.")
+                error.code=429
+                raise error
+            delay=max(.05,decision.wait_seconds)
+            print(f"Gemini quota scheduler: waiting {delay:.1f}s ({decision.reason})",flush=True)
+            wait_budget[0]-=delay
+            time.sleep(delay)
+
     def _block_model(self, seconds, code):
-        if len(getattr(self, "candidates", (self.model,))) > 1:
+        if getattr(self,"quota_ledger",None) is not None or len(getattr(self, "candidates", (self.model,))) > 1:
             self.cooldowns.block(self.pool_key, self.model, seconds, code)
 
     def _select_available(self):
@@ -115,16 +136,32 @@ class Gemini:
         max_attempts = getattr(self, 'max_transient_attempts', MAX_TRANSIENT_ATTEMPTS)
         response = None
         attempt = 0
-        self._select_available()
+        ledger=getattr(self,"quota_ledger",None)
+        if ledger is not None:
+            stage=Path(raw_path).name if raw_path else ""
+            self.candidates=route_candidates(self.requested_model,schema.__name__,stage)
+            estimate=estimate_input_tokens(prompt,schema,video_url,video_range,attachment)
+            wait_budget=[MAX_WAIT]
+            request_order=self.candidates
+        else:
+            self._select_available()
         while True:
             attempt += 1
             if budget[0] <= 0:
                 raise RuntimeError("Gemini request budget exhausted")
+            reservation=None
+            if ledger is not None:
+                before=self.model
+                reservation=self._reserve_request(request_order,estimate,wait_budget)
+                if self.model!=before and attempt>1:attempt=1
+                request_order=tuple(dict.fromkeys((self.model,*self.candidates)))
+                if attempt==1:print(f"Gemini route: {schema.__name__} → {self.model} (estimated {estimate:,} input tokens)",flush=True)
             budget[0] -= 1
             self.request_count = getattr(self, "request_count", 0) + 1
             model_used = self.model
             if not hasattr(self, "model_attempts"): self.model_attempts = []
             entry = {"model": model_used, "status": "started"}
+            if reservation is not None:entry["estimated_input_tokens"]=reservation.estimated_tokens
             self.model_attempts.append(entry)
             try:
                 contents=types.Content(role='user', parts=parts)
@@ -167,6 +204,14 @@ class Gemini:
                 code = getattr(exc, 'code', None)
                 detail = str(getattr(exc, 'message', ''))
                 entry.update(status="failed", code=code or type(exc).__name__)
+                # Spend/billing limits are project-wide safeguards, not a reason
+                # to seek another model automatically.
+                is_spend_limit = code==429 and bool(re.search(r"spend[- ]based|spend rate|spending limit|billing limit|payment required|credit balance",detail,re.I))
+                if is_spend_limit:
+                    if ledger is not None:ledger.block(self.pool_key,"*",600,429)
+                    error=RuntimeError("Gemini project spend or billing limit reached (429); check billing settings.")
+                    error.code=429
+                    raise error from None
                 is_daily_quota = code == 429 and any(x in detail.lower() for x in ('perday', 'per_day', 'per day'))
                 is_transient = ((code in TRANSIENT_STATUS_CODES) or isinstance(exc, (TimeoutError, httpx.TimeoutException, httpx.NetworkError))) and not is_daily_quota
                 if code == 429 and quota_delay(detail, attempt) > 120:
@@ -175,12 +220,18 @@ class Gemini:
                 # Do not route around authentication, invalid input, safety or billing errors.
                 unsupported = code == 400 and bool(re.search(r"model.{0,100}(not supported|does not support|not available|not found)|(?:not supported|unsupported).{0,100}model", detail, re.I))
                 eligible = code in (429, 404) or unsupported or (code in (408, 500, 502, 503, 504) and attempt >= max_attempts)
-                if eligible and len(getattr(self, "candidates", (self.model,))) > 1:
-                    cooldown = (86400 if is_daily_quota else quota_delay(detail, attempt)) if code == 429 else (600 if code in (404, 400) else 60)
+                if eligible and (ledger is not None or len(getattr(self, "candidates", (self.model,))) > 1):
+                    cooldown = (seconds_until_daily_reset()+5 if is_daily_quota else quota_delay(detail, attempt)) if code == 429 else (600 if code in (404, 400) else 60)
                     self._block_model(cooldown, code)
                     if budget[0] > 0 and self._switch_model("quota" if code == 429 else "unavailable"):
                         if on_chunk: on_chunk(None)
+                        if ledger is not None:request_order=tuple(dict.fromkeys((self.model,*self.candidates)))
                         attempt = 0
+                        continue
+                    # Let the shared scheduler handle short quota waits; don't
+                    # add a second independent provider backoff on top.
+                    if ledger is not None and code==429 and is_transient and attempt<max_attempts and budget[0]>0:
+                        request_order=tuple(dict.fromkeys((self.model,*self.candidates)))
                         continue
                 if is_transient and attempt < max_attempts and budget[0] > 0:
                     delay = quota_delay(detail, attempt) if code == 429 else 2 ** attempt
@@ -192,6 +243,8 @@ class Gemini:
                 error.detail = detail.replace(os.getenv('GEMINI_API_KEY', 'never-a-real-key'), '[REDACTED]')
                 raise error from None
         usage = response.usage_metadata.model_dump(mode='json') if response.usage_metadata else {}
+        if reservation is not None:
+            ledger.settle(reservation,usage)
         self.usage.append({**usage, "model": model_used})
         if raw_path and response.text:
             Path(raw_path).write_text(response.text)

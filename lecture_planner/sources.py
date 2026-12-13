@@ -34,6 +34,10 @@ def explain(exc):
         return 'The provider rejected this input. Check the media format, access and size.'
     if code in (401,403) or 'GEMINI_API_KEY' in str(exc):
         return 'Access was denied. Check the configured API key and source permissions.'
+    if 'Gemini project spend or billing limit' in str(exc):
+        return 'The Gemini project spend or billing limit was reached; no automatic model switch was attempted.'
+    if 'Gemini local quota scheduler' in str(exc):
+        return 'Local model quota budget is exhausted. Resume after capacity returns; shorten oversized media if needed.'
     if code==429:
         if 'Gemini daily quota reached' in str(exc) or any(x in str(getattr(exc,'detail','')).lower() for x in ('per_day','perday','per day')):
             return 'Daily usage limit reached. Resume the same run after quota resets.'

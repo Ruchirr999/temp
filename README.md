@@ -15,7 +15,7 @@ npm ci --prefix math_renderer --ignore-scripts
 cp .env.example .env
 ```
 
-Set GEMINI_API_KEY in .env (never commit the key). GEMINI_MODEL defaults to gemini-3-flash-preview as inherited from the baseline; choose a model supported by your account. Configure your own billing/quota intentionally; no automatic paid fallback. Provider access, supported video formats and cost depend on account/model. Use public lectures only.
+Set GEMINI_API_KEY in .env (never commit the key). GEMINI_MODEL defaults to auto (quota-aware, stage-specific routing); choose an explicit model to override task routing. Configure your own billing/quota intentionally; no automatic paid fallback. Provider access, supported video formats and cost depend on account/model. Use public lectures only.
 
 ```sh
 .venv/bin/python -m lecture_planner --demo
@@ -108,7 +108,9 @@ Normal view / Pan (H), Select area (V), Draw (P), Eraser (E), and Arrow (A) are 
 
 ### Automatic Gemini model routing
 
-The selected Gemini model is the preferred model. By default, the provider tries other catalog candidates on quota, model availability/capability, or exhausted transient service errors. Fallback is bounded by the existing six-request budget per generation (including repairs), retains validated checkpoints, records actual producer models in manifests and results, and shares cooldowns between parallel clients in the same process. No switch on invalid credentials, invalid input, or safety blocks. Set `GEMINI_AUTO_SWITCH=0` to use a fixed model, or set `GEMINI_FALLBACK_MODELS` to a comma-separated subset of catalog IDs. Use a billing-disabled project: the catalog is not a guarantee of free quota or eligibility.
+Auto is the default: routine extraction, planning, writing and Q&A use **3.5 Flash-Lite → 3.1 Flash-Lite**. Coverage review and diagram generation prefer **3.8 Flash**; independent audits and targeted recovery prefer **4 Hydrogen**, then 3.8 Flash, then Lite. Legacy 3 Flash and models without known project limits are manual selections only. A shared SQLite quota ledger reserves input-token estimates before each request, tracks RPM/TPM and daily requests, reconciles observed token counts, and persists cooldowns across workers and resumes. Usage is local, not the provider dashboard. Settings shows the local counters and conservative ceilings. The daily counter resets at midnight Pacific time.
+
+An explicit model selection overrides task routing, retaining Lite fallback when enabled. Set `GEMINI_AUTO_SWITCH=0` to fix the model. Set `GEMINI_QUOTA_PROJECT` to a distinct non-secret label for a genuinely different Google project; multiple keys in the same project share a quota. See [model routing and quota policy](docs/model-routing.md) for the supplied limits, safety headroom and how to configure routing. Use a billing-disabled project; no billing changes or spend-limit failover are attempted.
 
 ### Academic authoring and quality checks
 

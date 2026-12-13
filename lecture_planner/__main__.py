@@ -11,6 +11,7 @@ from .runtime import RunStore, PIPELINE_VERSION, SCHEMA_VERSION
 from .input_gate import fetch_youtube_duration
 from .validation import normalize_youtube
 from .output import finalize
+from .model_catalog import default_model
 
 def main():
     load_dotenv(Path(__file__).resolve().parents[1]/".env")
@@ -48,7 +49,7 @@ def main():
         demo = args.demo or old.get("demo", False)
         source = args.url or old.get("url") or ("https://www.youtube.com/watch?v=DEMO0000000" if demo else "")
         vid, url = normalize_youtube(source)
-        model = setting("model", os.getenv("GEMINI_MODEL", "gemini-3-flash-preview"))
+        model = setting("model", default_model())
         language = setting("language", "English")
         notebook_id, chapter_id = setting("notebook_id"), setting("chapter_id")
         if demo:

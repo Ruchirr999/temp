@@ -913,6 +913,8 @@
       <div class="settings-row"><label for="notifyChoice">Lecture ready notifications</label><input type="checkbox" id="notifyChoice"></div>
       <div class="settings-row"><label for="defaultModelChoice">Preferred Gemini model</label><select id="defaultModelChoice"><option>Loading models…</option></select></div>
       <p id="autoSwitchSettings" class="composer-hint">Loading automatic model switching status…</p>
+      <div class="settings-row"><label>Model usage · local tracking</label><button class="btn btn-outline" id="quotaRefresh" type="button">Refresh</button></div>
+      <div id="quotaSummary" style="font-size:11px;color:var(--muted);overflow:auto">Open settings to view local quota counters.</div>
       <div class="settings-row"><label for="languageChoice">Lecture language</label><select id="languageChoice"><option>English</option><option>Hindi</option><option>Spanish</option><option>French</option><option>German</option></select></div><div class="settings-row"><label for="workersChoice">Parallel stages</label><select id="workersChoice"><option value="1">1 (quota friendly)</option><option value="2">2</option><option value="3">3</option></select></div><p>Keyboard shortcuts: Space to pan, P for pen, E for eraser, V for select, H for normal view, A for arrow, Esc to clear, F to fit all, ⌘/Ctrl+Z to undo.</p>
     </section>
     <div class="dialog-footer"><button class="btn btn-primary" id="settingsDone">Done</button></div>
@@ -1185,7 +1187,34 @@
     for(const [id,key] of [['accentChoice','accent'],['fontChoice','font'],['fontSizeChoice','fontSize'],['spacingChoice','spacing'],['languageChoice','language'],['workersChoice','workers']])$(id).onchange=()=>{prefs[key]=$(id).value;saveAppearance()};
     for(const [id,key] of [['motionChoice','motion'],['contrastChoice','contrast'],['miniChoice','minimap'],['notifyChoice','notify']])$(id).onchange=()=>{prefs[key]=$(id).checked;saveAppearance();if(key==='notify'&&prefs.notify&&window.Notification&&Notification.permission==='default')Notification.requestPermission().catch(()=>{})};
     $('defaultModelChoice').onchange=()=>{prefs.defaultModel=$('defaultModelChoice').value;saveAppearance();$('runModel').value=prefs.defaultModel;$('assistantModel').value=prefs.defaultModel};
-    $('settingsOpen').onclick=()=>$('settingsDialog').showModal();
+    async function refreshQuota(){
+      const root=$('quotaSummary');root.textContent='Loading local quota counters…';
+      try{
+        const response=await fetch('/api/quota');if(!response.ok)throw Error('Quota counters unavailable');
+        const data=await response.json();
+        if(!data.configured){root.textContent='Configure a Gemini API key first.';return}
+        const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums';
+        const headers=['Model','RPM','TPM','RPD'];const head=table.insertRow();for(const name of headers){const th=document.createElement('th');th.textContent=name;th.style.padding='6px 4px';head.append(th)}
+        const order=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-4-hydrogen','gemini-3.8-flash','gemini-3-flash-preview'];
+        const labels={'gemini-3.5-flash-lite':'3.5 Lite','gemini-3.1-flash-lite':'3.1 Lite','gemini-4-hydrogen':'4 Hydrogen','gemini-3.8-flash':'3.8 Flash','gemini-3-flash-preview':'3 Flash · manual'};
+        const fmt=n=>n>=1000?(n/1000).toFixed(n%1000?1:0)+'K':String(n);
+        for(const model of order){
+          const row=data.models.find(r=>r.model===model);if(!row)continue;
+          const tr=table.insertRow();tr.style.borderTop='1px solid var(--border)';
+          const title=tr.insertCell();title.style.padding='6px 4px';title.textContent=labels[row.model]||row.model;
+          if(row.cooldown_seconds){title.title='Cooling down for '+Math.ceil(row.cooldown_seconds/60)+' min';title.append(document.createTextNode(' · paused'))}
+          for(const key of ['rpm','tpm','rpd']){
+            const cell=tr.insertCell();cell.style.padding='6px 4px';cell.textContent=fmt(row.usage[key])+' / '+fmt(row.local_limits[key]);
+            if(row.usage[key]>=row.local_limits[key])cell.style.color='var(--danger)';
+            cell.title='Provider limit: '+fmt(row.provider_limits[key]);
+          }
+        }
+        const hint=document.createElement('p');hint.style.marginTop='8px';hint.textContent='Uses rolling 1-minute counters and daily counters reset at midnight Pacific time, with headroom below your limits. Other apps and keys may consume the same project quota.';
+        root.replaceChildren(table,hint);
+      }catch(e){root.textContent='Local quota counters unavailable. Try Refresh.'}
+    }
+    $('quotaRefresh').onclick=refreshQuota;
+    $('settingsOpen').onclick=()=>{$('settingsDialog').showModal();refreshQuota()};
     $('accountOpen').onclick=()=>$('accountDialog').showModal();
     for(const type of ['settings','account']){
       for(const suffix of ['Close','Done'])$(type+suffix).onclick=()=>$(type+'Dialog').close();
@@ -2638,7 +2667,7 @@
       const banner=$('jobBanner');banner.classList.add('open');banner.textContent=reason;
       const label=document.createElement('label');label.className='resume-model-label';label.textContent='Resume with model';
       const select=document.createElement('select');select.setAttribute('aria-label','Resume with Gemini model');
-      fillModelSelect(select,job.model||$('runModel').value);label.append(select);banner.append(label);
+      fillModelSelect(select,prefs.defaultModel==='auto'?'auto':job.model||$('runModel').value);label.append(select);banner.append(label);
       const retry=document.createElement('button');retry.className='btn';retry.textContent='Resume failed run';
       retry.onclick=async()=>{
         retry.disabled=select.disabled=true;
@@ -2839,8 +2868,14 @@
       const native=window.fetch.bind(window);
       const cfg=await (await native('/api/config')).json();
       modelChoices=Array.isArray(cfg.models)&&cfg.models.length?cfg.models:[{id:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite'}];
-      $('autoSwitchHint').textContent=cfg.auto_switch?'Automatic model switching enabled · project quotas apply':'Fixed model · automatic switching disabled';
-      $('autoSwitchSettings').textContent=cfg.auto_switch?'Automatic model switching is enabled for catalog models. The selected model is preferred; quota and availability failures may use other configured candidates. Use a billing-disabled Gemini project to avoid charges. Set GEMINI_AUTO_SWITCH=0 in .env to use only the preferred model.':'Automatic switching is disabled in .env. The selected model is used exclusively.';
+      $('autoSwitchHint').textContent=cfg.auto_switch?'Auto routes work by task and local quota · project quotas apply':'Fixed model · automatic switching disabled';
+      $('autoSwitchSettings').textContent=cfg.auto_switch?'Auto: routine work uses 3.5 Lite → 3.1 Lite. Independent coverage and diagrams prefer 3.8 Flash; final audits and targeted recovery prefer Hydrogen. Choosing a specific model overrides task routing while preserving Lite fallback. Use a billing-disabled project; disable automatic switching in .env to use a fixed model.':'Automatic switching is disabled in .env. The selected model is used exclusively.';
+      try{
+        if(cfg.routing_policy==='quota-v1'&&localStorage.getItem('lecture.modelRoutingPolicy')!==cfg.routing_policy){
+          if(cfg.auto_switch&&cfg.default_model==='auto'){prefs.defaultModel='auto';localStorage.setItem('lecture.appearance',JSON.stringify(prefs))}
+          localStorage.setItem('lecture.modelRoutingPolicy',cfg.routing_policy);
+        }
+      }catch{}
       const chosen=modelChoices.some(m=>m.id===prefs.defaultModel)?prefs.defaultModel:cfg.default_model||modelChoices[0].id;
       fillModelSelect($('runModel'),chosen);fillModelSelect($('defaultModelChoice'),chosen);fillModelSelect($('assistantModel'),chosen);
       if (!cfg.url) return loadRuns();

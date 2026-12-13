@@ -724,3 +724,17 @@ def test_completed_draft_with_pending_quality_stage_is_resumable(server_ctx):
     assert status==200
     item=next(r for r in payload['resumable'] if r['run_id']=='legacy-run-1')
     assert item['status']=='pending_quality' and item['pending_stages']==['s1.author']
+
+def test_quota_endpoint_returns_local_counters_not_credentials(server_ctx,monkeypatch,tmp_path):
+    from lecture_planner.quota import QuotaLedger,quota_project_key
+    monkeypatch.setenv("GEMINI_API_KEY","private-test-key")
+    monkeypatch.delenv("GEMINI_QUOTA_PROJECT",raising=False)
+    monkeypatch.setenv("GEMINI_QUOTA_DB",str(tmp_path/"quota.sqlite3"))
+    key=quota_project_key("private-test-key")
+    book=QuotaLedger();book.reserve_first(key,("gemini-3.5-flash-lite",),1000)
+    handler,_=server_ctx
+    status,_,data=_dispatch(handler,"GET","/api/quota")
+    assert status==200 and data["configured"]
+    row=next(x for x in data["models"] if x["model"]=="gemini-3.5-flash-lite")
+    assert row["usage"]=={"rpm":1,"tpm":1000,"rpd":1}
+    assert "private-test-key" not in json.dumps(data) and key not in json.dumps(data)

@@ -1,4 +1,5 @@
 import argparse
+import sqlite3
 import json
 import os
 import re
@@ -24,7 +25,8 @@ from .block_records import BlockRecord, BlockRevision, CanvasBounds, build_block
 from .models import BlockPlan, LectureEvidence, NoteBlock
 from .runtime import save, PIPELINE_VERSION
 from .image_notes import MAX_IMAGE_BODY
-from .model_catalog import catalog, DEFAULT_MODEL, auto_switch_enabled, fallback_candidates
+from .model_catalog import catalog, auto_switch_enabled, fallback_candidates, default_model
+from .quota import QuotaLedger, quota_project_key
 
 WEB_DIR = Path(__file__).resolve().parent / 'web'
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -337,7 +339,7 @@ def answer_query(
             return {'error': 'Gemini is not configured. Set GEMINI_API_KEY in the project .env and restart the server.',
                     'code': 'missing_key', 'used_llm': False}
         client = None
-        chosen_model = model or os.getenv('GEMINI_MODEL') or DEFAULT_MODEL
+        chosen_model = model or default_model()
         try:
             from .provider import Gemini
             client = Gemini(chosen_model)
@@ -382,7 +384,11 @@ def answer_query(
         except Exception as exc:
             code = getattr(exc, 'code', None)
             print(f'Assistant Gemini failure: {type(exc).__name__} ({code or "no status"})', flush=True)
-            if code == 429:
+            if code == 429 and 'spend or billing limit' in str(exc):
+                message = 'The Gemini project spend or billing limit was reached. Check the project billing settings; automatic switching has stopped.'
+            elif code == 429 and 'local quota scheduler' in str(exc):
+                message = 'Local model quota is temporarily exhausted. Wait for capacity or shorten the request.'
+            elif code == 429:
                 message = 'Gemini rate limit or daily quota reached. Wait for your quota to reset or choose another available model.'
             elif code in (401, 403):
                 message = 'Gemini rejected the API key or project access. Check GEMINI_API_KEY and model permissions.'
@@ -436,7 +442,7 @@ class JobManager:
             manifest = _manifest_status(run_dir) if run_dir else {}
             if manifest.get('config', {}).get('pipeline_version') != PIPELINE_VERSION:
                 raise ValueError('Only existing v2 runs can be resumed')
-            model=(payload.get('model') or manifest['config'].get('model') or DEFAULT_MODEL).strip()
+            model=(payload.get('model') or manifest['config'].get('model') or default_model()).strip()
             cmd = ['--resume', str(run_dir), '--workers', str(workers), '--model', model]
             run_id = resume_id
             url = manifest['config']['url']
@@ -449,7 +455,7 @@ class JobManager:
             if not demo:
                 _, url = normalize_youtube(url)
             run_id = str(uuid4())
-            model = (payload.get('model') or os.getenv('GEMINI_MODEL', DEFAULT_MODEL)).strip()
+            model = (payload.get('model') or default_model()).strip()
             language = (payload.get('language') or 'English').strip()
             cmd = ['--run-id', run_id, '--output', str(self.runs_dir), '--model', model,
                    '--language', language, '--workers', str(workers)]
@@ -529,7 +535,7 @@ class JobManager:
             'details': [{'name':name,'status':stage.get('status','pending'),
                          'model':stage.get('producer_model') or stage.get('model')} for name,stage in stages.items()],
             'model_switches': [line.strip() for line in result.get('logs','').splitlines()
-                               if line.startswith('Gemini auto-switch:')][-5:],
+                               if line.startswith(('Gemini auto-switch:','Gemini route:','Gemini quota scheduler:'))][-5:],
             'estimated_total': max(len(stages),5*len(manifest.get('segments',[]))+3)}
         return result
 
@@ -636,8 +642,8 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 return
 
             if path=='/api/config':
-                return self._send_json(200,{**(settings or {}),'models':catalog(),'default_model':os.getenv('GEMINI_MODEL',DEFAULT_MODEL),'auto_switch':auto_switch_enabled(),
-                                            'fallback_models':list(fallback_candidates(os.getenv('GEMINI_MODEL',DEFAULT_MODEL)))})
+                return self._send_json(200,{**(settings or {}),'models':catalog(),'default_model':default_model(),'auto_switch':auto_switch_enabled(),
+                                            'routing_policy':'quota-v1','fallback_models':list(fallback_candidates(default_model()))})
             if not self._session():
                 return
             if self.account and path=='/api/runs':
@@ -645,6 +651,13 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                     self.account.restore(self.root)
                 except Exception:
                     return self._send_json(503,{'error':'Cloud restore failed. Check database migration.'})
+            if path == '/api/quota':
+                key=os.getenv("GEMINI_API_KEY")
+                try:
+                    rows=QuotaLedger().snapshot(quota_project_key(key)) if key else []
+                except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                    return self._send_json(503,{"error":"Local quota counters unavailable."})
+                return self._send_json(200,{"configured":bool(key),"scope":"Local app requests and estimates, not live Google project usage.","models":rows})
             if path == '/api/runs':
                 result=list_runs(self.root)
                 result["resumable"]=[];result["active_jobs"]=self.manager.active_jobs()
@@ -781,7 +794,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 if not use_llm or not os.getenv('GEMINI_API_KEY'):
                     return self._send_json(503,{'error':'Configure Gemini to generate notes from images.'})
                 try:
-                    client=Gemini(os.getenv('GEMINI_MODEL','gemini-3-flash-preview'))
+                    client=Gemini(default_model())
                     try:
                         draft=generate_image_note(client,mime,raw,instruction)
                     finally:
@@ -860,7 +873,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                             raise ValueError()
                         if not use_llm or not os.getenv('GEMINI_API_KEY'):
                             return self._send_json(503,{'error':'Configure Gemini to edit blocks.'})
-                        model=os.getenv('GEMINI_MODEL','gemini-3-flash-preview')
+                        model=default_model()
                         client=Gemini(model)
                         try:
                             candidate=propose(data,rec,prompt,client)
