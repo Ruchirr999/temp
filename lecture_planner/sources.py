@@ -30,6 +30,8 @@ def explain(exc):
     if not code and isinstance(exc,RuntimeError):
         found=re.findall(r'\b(400|401|403|408|429|500|502|503|504)\b',str(exc))
         code=int(found[-1]) if found else None
+    if 'Incomplete segments:' in str(exc) and 'ValueError' in str(exc):
+        return 'Some lecture segments returned invalid structured notes. Completed stages are saved. Resume the same run to repair or retry those segments.'
     if code==400:
         return 'The provider rejected this input. Check the media format, access and size.'
     if code in (401,403) or 'GEMINI_API_KEY' in str(exc):

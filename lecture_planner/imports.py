@@ -16,6 +16,7 @@ from .ai import create_client
 from .ai import default_model
 from .prompts import PLAN
 from .output import finalize
+from .planning import repair_diagram_references
 from .academic_quality import (AuthoredNotes, author_prompt, ensure_instructional_elements, authored_subset,
     complete_authoring, repair_authoring, apply_authoring, quality_issues)
 from .segmented import merge
@@ -83,12 +84,15 @@ def chapter(root,draft,book,ch,units,model,language,factory,progress):
             def create(client,path):
                 plan=client.generate(prompt,BlockPlan,raw_path=path)
                 try:
+                    plan=repair_diagram_references(evidence,plan)
                     check(plan)
                 except ValueError:
                     plan=client.generate(prompt+'\nRecheck all references, include every source and use no exclusions.',
                         BlockPlan,raw_path=path.with_suffix('.retry.json'))
+                    plan=repair_diagram_references(evidence,plan)
                 return plan
-            plan=store.stage(f'p{n}',BlockPlan,prompt,create,check,factory)
+            plan=store.stage(f'p{n}',BlockPlan,prompt,create,check,factory,
+                             recover_raw=lambda p:repair_diagram_references(evidence,p))
             plan=ensure_instructional_elements(evidence,plan)
             ap=author_prompt(evidence,plan,language)
             def author(client,path):

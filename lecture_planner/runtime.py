@@ -72,7 +72,7 @@ class RunStore:
             stage.update(fields)
             save(self.path, self.manifest)
 
-    def stage(self, name, schema, inputs, work, check=None, factory=None, cache_if=None):
+    def stage(self, name, schema, inputs, work, check=None, factory=None, cache_if=None, recover_raw=None):
         """Cache only validated results, tied to versioned stage inputs.
         Each stage owns a client (including repair calls); no shared usage cursor.
         Corrupt/invalid checkpoints are quarantined and regenerated.
@@ -114,6 +114,36 @@ class RunStore:
                 return result
             except (OSError, KeyError, TypeError, ValueError):
                 path.rename(path.with_name(f"{name}.invalid-{uuid4().hex}.json"))
+        # A failed structural validation may have a complete model response.
+        # Reuse only the last attempt, with the same semantic inputs and a normal
+        # finish marker. Never rescue a quota, interrupted or safety response.
+        prior_stage=self.manifest["stages"].get(name,{})
+        if (recover_raw and prior_stage.get("status")=="failed" and
+                prior_stage.get("fingerprint") in acceptable and
+                (prior_stage.get("error") or {}).get("type")=="ValueError"):
+            prefix=f"{name}.attempt-{prior_stage.get('attempts',0)}"
+            for suffix in (".json",".repair.json"):
+                candidate_path=self.run/"raw"/(prefix+suffix)
+                try:
+                    metadata=json.loads(candidate_path.with_name(candidate_path.name+".metadata.json").read_text())
+                    if metadata.get("finish_reason") not in ("FinishReason.STOP","STOP") or not metadata.get("model"):
+                        continue
+                    candidate=recover_raw(schema.model_validate_json(candidate_path.read_bytes()))
+                    candidate=schema.model_validate(candidate)
+                    if check:
+                        check(candidate)
+                    if cache_if and not cache_if(candidate):
+                        continue
+                    payload=candidate.model_dump(mode="json")
+                except (OSError,ValueError,KeyError,TypeError):
+                    continue
+                save(path,{"fingerprint":fingerprint,"result_hash":content_hash(payload),"result":payload})
+                self._record(name,status="completed",cache_hit=True,fingerprint=fingerprint,
+                    semantic_contract=semantic_contract,model=inputs.get("model") if isinstance(inputs,dict) else None,
+                    error=None,recovered_from_raw=candidate_path.name,producer_model=metadata["model"],
+                    producer_models=[metadata["model"]])
+                print(f"Recovered {name} from a completed prior response without a new AI request.",flush=True)
+                return candidate
         with self.lock:
             attempt = self.manifest["stages"].get(name, {}).get("attempts", 0) + 1
         self._record(name, status="running", fingerprint=fingerprint, attempts=attempt,

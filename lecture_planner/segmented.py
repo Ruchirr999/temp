@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 from .models import LectureEvidence, BlockPlan, Audit, AuditIssue, Gap, Span, RecoveryAudit, Record
 from .ai import create_client
 from .ai import default_model
-from .planning import validate_or_repair_plan
+from .planning import validate_or_repair_plan, repair_diagram_references
 from .validation import normalize_youtube, validate_evidence, validate_plan, normalize_audit, validate_audit, uncovered_topics
 from .prompts import EXTRACT, PLAN, AUDIT
 from .input_gate import Accessibility, InputAssessment, InputRejected, preflight_youtube, require_ready, PROMPT
@@ -239,13 +239,13 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
     store.set_status("running", segments=schedule)
     print(f"Run: {run.resolve()}", flush=True)
 
-    def generate(name, schema, prompt, video_range=None, check=None, transform=None, cache_if=None):
+    def generate(name, schema, prompt, video_range=None, check=None, transform=None, cache_if=None, recover_raw=None):
         args = {"prompt": prompt, "model": model, "url": url if video_range else None, "range": video_range}
         def work(client, raw):
             candidate = client.generate(prompt, schema, url if video_range else None,
                                         raw_path=raw, video_range=video_range)
             return transform(candidate, client, raw) if transform else candidate
-        return store.stage(name, schema, args, work, check=check, factory=factory, cache_if=cache_if)
+        return store.stage(name, schema, args, work, check=check, factory=factory, cache_if=cache_if, recover_raw=recover_raw)
 
     def extract_plan(prefix, start, end, focus=""):
         length = end-start
@@ -277,7 +277,8 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
         plan = generate(prefix+".plan", BlockPlan, PLAN+"\nOutput language: "+language+
                         "\nEvidence timestamps are absolute lecture time.\nEVIDENCE:\n"+evidence.model_dump_json(),
                         check=lambda p: validate_plan(evidence, p),
-                        transform=lambda p, c, raw: validate_or_repair_plan(evidence, p, c, raw.with_suffix(".repair.json")))
+                        transform=lambda p, c, raw: validate_or_repair_plan(evidence, p, c, raw.with_suffix(".repair.json")),
+                        recover_raw=lambda p: repair_diagram_references(evidence,p))
         plan=ensure_instructional_elements(evidence,plan)
         save(run / f"{prefix}.outline.json",plan.model_dump(mode="json"))
         ap=author_prompt(evidence,plan,language)
