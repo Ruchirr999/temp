@@ -22,3 +22,11 @@ A NoteBlock carries title, objective, topic and evidence IDs, prerequisites and 
 ## Quality semantics
 
 Structural coverage counts extracted evidence, not all teaching in a video. Source audit is probabilistic. Neither KaTeX nor diagram validation establishes truth. A result status of draft_ready_for_human_review means no known warnings from available checks, not verified notes. needs_review may still represent a completed job; see manifest and audit. Source timestamp gaps are preserved transparently. Human acceptance benchmark in phase1.md remains required.
+
+## Next architecture iteration (proposed)
+
+See [architecture audit](architecture-audit.md) for confirmed failure modes and
+priorities, [provider-independent AI architecture](provider-architecture.md) for
+the gateway and model-routing boundary, and [product architecture](product-architecture.md)
+for job durability, source contracts, persistence, UI/API boundaries and rollout.
+These designs describe future work, not the currently deployed implementation.
