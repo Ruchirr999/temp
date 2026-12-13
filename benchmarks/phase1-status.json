@@ -1,12 +1,41 @@
 {
   "status": "in_progress",
   "expected_cases": 10,
-  "completed_cases": 0,
+  "completed_cases": 1,
   "reviewed_cases": 0,
+  "scores": {
+    "concept_recall": null,
+    "equation_accuracy": null,
+    "timestamp_accuracy": null,
+    "diagram_accuracy": null,
+    "block_relevance": null
+  },
+  "thresholds": {
+    "concept_recall": 0.95,
+    "equation_accuracy": 0.95,
+    "timestamp_accuracy": 0.95,
+    "diagram_accuracy": 0.9,
+    "block_relevance": 0.9
+  },
   "remaining": [
-    "Run and independently review benchmark lectures",
-    "Measure academic quality, latency, reliability and cost",
-    "Resolve critical issues and rerun changed cases"
+    "vectors: independent review missing or stale",
+    "calculus: real benchmark not run",
+    "derivative: real benchmark not run",
+    "matrix: real benchmark not run",
+    "neural: real benchmark not run",
+    "neural-hindi: real benchmark not run",
+    "circuits-1: real benchmark not run",
+    "circuits-2: real benchmark not run",
+    "linear-equations: real benchmark not run",
+    "titration: real benchmark not run",
+    "Fewer than 90% of the full benchmark cohort completed",
+    "Required full university lectures have not all completed",
+    "concept_recall: target not measured or not met",
+    "equation_accuracy: target not measured or not met",
+    "timestamp_accuracy: target not measured or not met",
+    "diagram_accuracy: target not measured or not met",
+    "block_relevance: target not measured or not met",
+    "Operational acceptance review incomplete"
   ],
   "next_phase": "Phase 2 — interactive academic blocks"
 }

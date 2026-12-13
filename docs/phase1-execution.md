@@ -1,6 +1,6 @@
 # Phase 1 — Academic intelligence and reliable generation
 
-**Status: in progress.** This plan builds on the original [Phase 1 engineering contract](phase1.md) and the existing whiteboard. The product objective is to turn a lecture or course source into accurate, complete, relevant notes that a student can actually study from. We will not add major new UI features before validating that core value.
+**Status: in progress.** P1.0 automatic switching has passed offline tests and a live quota failure. P1.1 has one real case completed; see [first live baseline](phase1-baseline.md). Academic-quality acceptance remains open. This plan builds on the original [Phase 1 engineering contract](phase1.md) and the existing whiteboard. The product objective is to turn a lecture or course source into accurate, complete, relevant notes that a student can actually study from. We will not add major new UI features before validating that core value.
 
 ## Execution roadmap
 
