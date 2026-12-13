@@ -5,6 +5,7 @@ import zipfile
 import pytest
 from lecture_planner import imports, sources, outlines
 from lecture_planner.models import Audit, BlockPlan
+from lecture_planner.academic_quality import AuthoredNotes
 from lecture_planner.server import list_runs, answer_query
 
 
@@ -19,6 +20,10 @@ class Fake:
     def generate(self,prompt,schema,**kw):
         if schema is Audit:
             return Audit(issues=[],coverage_assessment='Test')
+        if schema is AuthoredNotes:
+            data=json.loads(prompt.split('AUTHOR DATA:\n',1)[1])
+            return AuthoredNotes(elements=[dict(block_id=b['id'],element_id=e['id'],
+                body_markdown='Synthetic authored explanation: '+e['objective']) for b in data['plan']['blocks'] for e in b['elements']])
         assert schema is BlockPlan
         data=json.loads(prompt.splitlines()[-1])
         ids=[e['id'] for e in data['evidence']]

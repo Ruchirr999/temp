@@ -30,3 +30,6 @@ priorities, [provider-independent AI architecture](provider-architecture.md) for
 the gateway and model-routing boundary, and [product architecture](product-architecture.md)
 for job durability, source contracts, persistence, UI/API boundaries and rollout.
 These designs describe future work, not the currently deployed implementation.
+
+Implementation progress: [architecture stabilization checkpoint](architecture-implementation.md)
+describes the shipped local foundations, model configuration and remaining production gates.

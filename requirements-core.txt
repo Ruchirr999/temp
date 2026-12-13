@@ -1,0 +1,4 @@
+# Provider-independent runtime (no Google SDK required).
+httpx>=0.27,<1
+pydantic>=2.10,<3
+python-dotenv>=1,<2

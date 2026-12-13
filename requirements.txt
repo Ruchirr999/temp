@@ -1,6 +1,3 @@
-google-genai>=1.0,<3
-pydantic>=2.10,<3
-python-dotenv>=1,<2
+# Backward-compatible development installation with Gemini support.
+-r requirements-gemini.txt
 pytest>=8,<10
-
-socksio>=1,<2

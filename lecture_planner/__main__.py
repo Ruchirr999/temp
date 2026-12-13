@@ -11,7 +11,7 @@ from .runtime import RunStore, PIPELINE_VERSION, SCHEMA_VERSION
 from .input_gate import fetch_youtube_duration
 from .validation import normalize_youtube
 from .output import finalize
-from .model_catalog import default_model
+from .ai import default_model
 
 def main():
     load_dotenv(Path(__file__).resolve().parents[1]/".env")

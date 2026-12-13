@@ -911,7 +911,7 @@
       <div class="settings-row"><label for="contrastChoice">High contrast borders</label><input type="checkbox" id="contrastChoice"></div>
       <div class="settings-row"><label for="miniChoice">Show minimap</label><input type="checkbox" id="miniChoice" checked></div>
       <div class="settings-row"><label for="notifyChoice">Lecture ready notifications</label><input type="checkbox" id="notifyChoice"></div>
-      <div class="settings-row"><label for="defaultModelChoice">Preferred Gemini model</label><select id="defaultModelChoice"><option>Loading models…</option></select></div>
+      <div class="settings-row"><label for="defaultModelChoice">Preferred AI model</label><select id="defaultModelChoice"><option>Loading models…</option></select></div>
       <p id="autoSwitchSettings" class="composer-hint">Loading automatic model switching status…</p>
       <div class="settings-row"><label>Model usage · local tracking</label><button class="btn btn-outline" id="quotaRefresh" type="button">Refresh</button></div>
       <div id="quotaSummary" style="font-size:11px;color:var(--muted);overflow:auto">Open settings to view local quota counters.</div>
@@ -971,7 +971,7 @@
         <input type="text" id="runChapter" aria-label="Chapter" list="chapters" maxlength="200" placeholder="Chapter (e.g. Derivatives)" />
       </div>
       <div class="row-inline">
-        <select id="runModel" aria-label="Preferred Gemini model"><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option></select>
+        <select id="runModel" aria-label="Preferred AI model"><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option></select>
         <label class="row-inline" style="white-space:nowrap;">
           <input type="checkbox" id="runDemo" style="width:auto;" /> Demo
         </label>
@@ -1052,7 +1052,7 @@
       <input id="cardName" placeholder="Note title" aria-label="Note title">
       <section class="note-image" id="noteImageSection" aria-label="Create a note from an image">
         <div class="note-image-head"><span data-icon="image"></span> Create from an image</div>
-        <p>Upload, drop or paste a screenshot, handwritten note, or diagram. Gemini can turn it into an editable study note.</p>
+        <p>Upload, drop or paste a screenshot, handwritten note, or diagram. AI can turn it into an editable study note.</p>
         <div class="note-image-drop" id="noteImageDrop">
           <button type="button" class="btn btn-outline" id="chooseNoteImage" data-icon="attach">Choose image</button>
           <span style="font-size:11px;color:var(--muted)">PNG, JPEG, WebP · up to 8 MB</span>
@@ -1065,8 +1065,8 @@
         </div>
         <div id="noteImageOptions" hidden>
           <textarea id="noteImageInstruction" rows="2" maxlength="2000" placeholder="Optional: What should the note focus on?" aria-label="Instructions for the image note"></textarea>
-          <div class="note-image-actions"><button type="button" class="btn btn-primary" id="generateNoteImage" data-icon="sparkle">Generate draft with Gemini</button></div>
-          <p>The image and optional instructions are sent to Gemini when you generate. Only the reviewed note text is saved.</p>
+          <div class="note-image-actions"><button type="button" class="btn btn-primary" id="generateNoteImage" data-icon="sparkle">Generate AI draft</button></div>
+          <p>The image and optional instructions are sent to the configured AI provider when you generate. Only the reviewed note text is saved.</p>
         </div>
         <div id="noteImageStatus" role="status" aria-live="polite"></div>
       </section>
@@ -1096,7 +1096,7 @@
         <div id="answerText" style="white-space:pre-wrap;"></div>
         <div class="answer-chips" id="answerChips"></div>
       </div>
-      <div class="assistant-model-row"><label for="assistantModel">Model</label><select id="assistantModel" aria-label="Assistant Gemini model"><option>Loading models…</option></select></div>
+      <div class="assistant-model-row"><label for="assistantModel">Model</label><select id="assistantModel" aria-label="Assistant AI model"><option>Loading models…</option></select></div>
       <div class="assistant-suggestions"><button class="btn btn-outline" data-suggest="Summarize this lecture.">Summarize</button><button class="btn btn-outline" data-suggest="Quiz me on the key concepts.">Quiz me</button><button class="btn btn-outline" data-suggest="Explain the selected concepts simply.">Explain selection</button></div>
       <form class="prompter-bar" id="prompterForm">
         <select id="queryMode" aria-label="Question scope">
@@ -1192,7 +1192,7 @@
       try{
         const response=await fetch('/api/quota');if(!response.ok)throw Error('Quota counters unavailable');
         const data=await response.json();
-        if(!data.configured){root.textContent='Configure a Gemini API key first.';return}
+        if(!data.configured){root.textContent='Gemini quota counters unavailable (other providers have separate budgets).';return}
         const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums';
         const headers=['Model','RPM','TPM','RPD'];const head=table.insertRow();for(const name of headers){const th=document.createElement('th');th.textContent=name;th.style.padding='6px 4px';head.append(th)}
         const order=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-4-hydrogen','gemini-3.8-flash','gemini-3-flash-preview'];
@@ -1233,7 +1233,7 @@
       $('accountSignOut').onclick=signOut||null;
     }
     presentAccount(null);
-    $('accountSync').onclick=async()=>{try{await loadRuns(state.currentRunId);toast('Library refreshed')}catch(error){toast(error.message,'error')}};
+    $('accountSync').onclick=async()=>{try{const response=await fetch('/api/account/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!response.ok)throw Error((await response.json()).error);await loadRuns(state.currentRunId);toast('Library refreshed')}catch(error){toast(error.message,'error')}};
     if(window.matchMedia('(max-width: 680px)').matches) document.body.classList.add('collapsed');
     function syncWorkspaceControls(){
       $('hideSide').setAttribute('aria-pressed',String(document.body.classList.contains('collapsed')));
@@ -1694,10 +1694,11 @@
       const run=state.currentRunId, data=state.currentData;
       if(!run)return Promise.resolve(false);
       if(refresh)boardRefreshPending++;
+      const commandId=crypto.randomUUID();
       const request=async()=>{
         $('saveState').textContent='Saving…';
         const res=await fetch('/api/board',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({run_id:run,version:boardVersions.get(run)??data.board_version??0,action,...fields})});
+          body:JSON.stringify({run_id:run,version:boardVersions.get(run)??data.board_version??0,command_id:commandId,action,...fields})});
         const reply=await res.json();
         if(!res.ok)throw Error(reply.error);
         data.board_version=reply.version;boardVersions.set(run,reply.version);
@@ -1786,17 +1787,17 @@
         const run=state.currentRunId,request=new AbortController();
         controller=request;
         generate.disabled=choose.disabled=remove.disabled=save.disabled=true;instructions.disabled=true;
-        setIconLabel(generate,'sparkle','Generating…');message('Reading image with Gemini…');
+        setIconLabel(generate,'sparkle','Generating…');message('Reading image with AI…');
         try{
           const {file,mime}=selected,data=await imageBase64(file);
           if(closed||request.signal.aborted)return;
           const response=await fetch('/api/note-image',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({run_id:run,mime_type:mime,data,instruction:instructions.value.trim()}),signal:request.signal});
+            body:JSON.stringify({run_id:run,model:$('defaultModelChoice').value,mime_type:mime,data,instruction:instructions.value.trim()}),signal:request.signal});
           const result=await response.json();
           if(!response.ok)throw Error(result.error||'Image generation failed.');
           if(closed||request.signal.aborted||state.currentRunId!==run)return;
           const draft=result.draft,box=inputs.querySelector('textarea[data-id="body"]');
-          if(!box||!draft?.title||!draft?.body_markdown)throw Error('Gemini returned an empty note.');
+          if(!box||!draft?.title||!draft?.body_markdown)throw Error('The AI returned an empty note.');
           // Replace the previous untouched AI draft on regeneration. Keep any manual writing.
           const base=lastDraft&&box.value===lastDraft.full?lastDraft.base:box.value.trim();
           const warnings=draft.uncertainties?.length?'\n\n## Check in source\n'+draft.uncertainties.map(w=>'- '+w).join('\n'):'';
@@ -1811,7 +1812,7 @@
         }finally{
           if(!closed&&controller===request){
             controller=null;generate.disabled=!selected;choose.disabled=remove.disabled=save.disabled=false;instructions.disabled=false;
-            setIconLabel(generate,'sparkle','Generate draft with Gemini');
+            setIconLabel(generate,'sparkle','Generate AI draft');
           }
         }
       };
@@ -1819,7 +1820,7 @@
         closed=true;controller?.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);
         objectUrl=null;selected=null;panel.onpaste=null;thumb.removeAttribute('src');
         choose.disabled=remove.disabled=save.disabled=instructions.disabled=false;
-        setIconLabel(generate,'sparkle','Generate draft with Gemini');
+        setIconLabel(generate,'sparkle','Generate AI draft');
       },{once:true});
     }
     function compose(block,type='note'){
@@ -2229,6 +2230,12 @@
       const statusEl = $('lectureStatus');
       statusEl.style.display = 'inline-block';
       statusEl.textContent = ({needs_review:'Needs review',draft_ready_for_human_review:'Draft ready',demo:'Demo'}[data.status]||'Draft') + (data.pipeline_status === 'failed' || data.pipeline_status === 'running' ? ' · last saved output' : '');
+      if(data.source?.generation_conflicts?.length){
+        statusEl.textContent+=' · New generation available';
+        statusEl.title=data.source.generation_conflicts.join('\n')+' Click to review the new version.';
+        statusEl.style.cursor='pointer';
+        statusEl.onclick=()=>previewLecture(state.currentRunId,true);
+      }else{statusEl.title=data.source?.generation_refresh||'';statusEl.onclick=null;statusEl.style.cursor=''}
       statusEl.className = 'pill ' + (data.status === 'needs_review' ? 'warn' : 'ok');
 
       const linkEl = $('lectureLink');
@@ -2358,7 +2365,7 @@
               preview.textContent='Working…';
               apply.hidden=true;
               const res=await fetch('/api/edit',{method:'POST',headers:{'Content-Type':'application/json'},
-                body:JSON.stringify({run_id:runIdAtRender,block_id:rec.block_id,expected_revision:rec.revision,action,prompt,token})});
+                body:JSON.stringify({run_id:runIdAtRender,block_id:rec.block_id,expected_revision:rec.revision,model:$('defaultModelChoice').value,action,prompt,token})});
               const answer=await res.json();
               if (!res.ok) throw Error(answer.error);
               if (action==='preview') {
@@ -2646,7 +2653,7 @@
         url: $('runUrl').value.trim(),
         notebook_id: $('runNotebook').value.trim() || null,
         chapter_id: $('runChapter').value.trim() || null,
-        model: $('runModel').value,language:prefs.language||'English',workers:Number(prefs.workers)||1,
+        idempotency_key:crypto.randomUUID(),model: $('runModel').value,language:prefs.language||'English',workers:Number(prefs.workers)||1,
         demo: $('runDemo').checked,
       };
       const res = await fetch('/api/runs', {
@@ -2666,13 +2673,13 @@
     function showResume(job,reason){
       const banner=$('jobBanner');banner.classList.add('open');banner.textContent=reason;
       const label=document.createElement('label');label.className='resume-model-label';label.textContent='Resume with model';
-      const select=document.createElement('select');select.setAttribute('aria-label','Resume with Gemini model');
+      const select=document.createElement('select');select.setAttribute('aria-label','Resume with AI model');
       fillModelSelect(select,prefs.defaultModel==='auto'?'auto':job.model||$('runModel').value);label.append(select);banner.append(label);
       const retry=document.createElement('button');retry.className='btn';retry.textContent='Resume failed run';
       retry.onclick=async()=>{
         retry.disabled=select.disabled=true;
         try{
-          const res=await fetch('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({resume_run_id:job.run_id,model:select.value,workers:Number(prefs.workers)||1})});
+          const res=await fetch('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({resume_run_id:job.run_id,idempotency_key:crypto.randomUUID(),model:select.value,workers:Number(prefs.workers)||1})});
           const next=await res.json();
           if(!res.ok)throw Error(next.error||'Resume failed');
           pollJob(next.job_id);
@@ -2680,9 +2687,9 @@
       };
       banner.append(retry);
     }
-    async function previewLecture(id){
+    async function previewLecture(id,generated=false){
       try{
-        const r=await fetch('/api/runs/'+encodeURIComponent(id)),data=await r.json();if(!r.ok)throw Error(data.error);
+        const r=await fetch('/api/runs/'+encodeURIComponent(id)+(generated?'/generated':'')),data=await r.json();if(!r.ok)throw Error(data.error);
         const panel=document.createElement('dialog');panel.className='settings-panel';
         const head=document.createElement('div');head.className='dialog-top';const title=document.createElement('h2');title.textContent='Review generated lecture';head.append(title);panel.append(head);
         const section=document.createElement('section');section.className='settings-section';const h=document.createElement('h3');h.textContent=data.evidence?.title||'New lecture';section.append(h);
@@ -2712,17 +2719,25 @@
         for(const stage of p.details||[]){const row=document.createElement('div');row.className='job-details';row.textContent=stage.name+' · '+stage.status+(stage.model?' · '+stage.model:'');details.append(row)}
         banner.append(details);
         if(p.model_switches?.length){const switchNotice=document.createElement('div');switchNotice.className='job-details';switchNotice.textContent=p.model_switches.at(-1);banner.append(switchNotice)}
+        if(['queued','running'].includes(job.status)){
+          const cancel=document.createElement('button');cancel.className='btn';cancel.textContent='Cancel';
+          cancel.onclick=async()=>{cancel.disabled=true;await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})};
+          banner.append(cancel);
+        }
         if (job.status === 'completed') {
           clearInterval(timer);jobTimer=null;
           banner.textContent = 'Lecture ready!';
-          jobHideTimer=setTimeout(() => banner.classList.remove('open'), 3000);
+          if(job.sync==='failed'||job.sync==='pending'){
+            const sync=document.createElement('button');sync.className='btn';sync.textContent='Sync saved lecture';
+            sync.onclick=async()=>{const r=await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});toast(r.ok?'Synced':'Sync failed; local lecture retained',r.ok?'success':'error')};banner.append(sync);
+          }else jobHideTimer=setTimeout(() => banner.classList.remove('open'), 3000);
           folded.clear();
           await loadRuns(null,false);toast('Lecture ready');
           if(prefs.notify&&window.Notification&&Notification.permission==='granted')new Notification('Lecture Whiteboard',{body:'Your lecture is ready to review.'});
           await previewLecture(job.run_id);
-        } else if (job.status === 'failed') {
+        } else if (job.status === 'failed'||job.status==='cancelled') {
           clearInterval(timer);jobTimer=null;
-          banner.textContent = `Failed: ${job.error || 'Unknown error'}`;
+          banner.textContent = job.status==='cancelled'?'Cancelled · completed stages retained':`Failed: ${job.error || 'Unknown error'}`;
           if(job.can_resume)showResume(job,job.error||'Job failed');
         }
       }, 1500);
@@ -2774,7 +2789,7 @@
         const a=document.createElement('div');a.className='assistant-entry response';area.append(a);
         const data=entry.result;
         if(entry.error||data?.error||(data?.used_llm===false&&data.mode!=='locate')){
-          a.classList.add('assistant-error');const msg=document.createElement('p');msg.textContent=entry.error||data?.error||'No AI answer was generated. Choose an available Gemini model and retry.';a.append(msg);
+          a.classList.add('assistant-error');const msg=document.createElement('p');msg.textContent=entry.error||data?.error||'No AI answer was generated. Choose an available AI model and retry.';a.append(msg);
           const retry=document.createElement('button');retry.className='btn btn-outline';retry.textContent='Retry question';
           retry.onclick=()=>{$('queryInput').value=entry.question;$('queryInput').focus();if(entry.fileName)toast('Reattach the original file before retrying.');else $('prompterForm').requestSubmit()};a.append(retry);continue;
         }
@@ -2784,7 +2799,7 @@
           continue;
         }
         const label=document.createElement('div');label.className='assistant-source-label';
-        label.textContent=data.used_llm?'Gemini · '+(data.model||'AI answer'):'Local canvas search';a.append(label);
+        label.textContent=data.used_llm?'AI · '+(data.model||'AI answer'):'Local canvas search';a.append(label);
         if(data.sections?.length){
           for(const part of data.sections){
             const heading=document.createElement('h4');heading.textContent=(part.supplementary?'Supplementary · ':'')+part.heading;a.append(heading);
@@ -2797,6 +2812,10 @@
                 if(ref.origin)await openRun(ref.origin[0]);
                 const card=document.querySelector('.block-card[data-block-id="'+CSS.escape(ref.origin?.[1]||ref.id)+'"]');if(card){centerCard(card);card.classList.add('pulse')}
               };a.append(btn);
+              for(const anchor of (ref.source_anchors||[]).filter(x=>x.kind!=='time').slice(0,4)){
+                const badge=document.createElement('span');badge.className='pill';
+                badge.textContent=anchor.label+' · '+(anchor.location||'Location unresolved')+(anchor.verification==='reported'?' · check source':'');a.append(badge);
+              }
               if(ref.url){const link=document.createElement('a');link.href=ref.url;link.target='_blank';link.rel='noopener';link.className='ts-link';link.textContent=formatTime(ref.seconds);a.append(link)}
             }
           }
@@ -2950,6 +2969,8 @@
         }
         return r;
       };
+      const restore=await fetch('/api/account/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!restore.ok)toast('Cloud restore failed; showing local notebooks','error');
       await loadRuns();
     }
     boot().catch(err=>{$('sidebarTree').textContent=err.message});

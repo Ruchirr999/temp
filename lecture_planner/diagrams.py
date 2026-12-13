@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from .models import BlockPlan, LectureEvidence
 from .diagram_scene import DiagramScene
-from .model_catalog import default_model
+from .ai import default_model
 
 VERSION='model-scene-2'
 PROMPT='''Design a complete educational diagram from the supplied specification and lecture evidence.
@@ -105,7 +105,7 @@ def export_diagrams(plan,evidence,url,run,client=None):
 
 def main():
     from dotenv import load_dotenv
-    from .provider import Gemini
+    from .ai import create_client
     import os
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--plan',type=Path);parser.add_argument('--evidence',type=Path)
@@ -118,7 +118,7 @@ def main():
         if not args.plan or not args.evidence:parser.error('--plan and --evidence are required')
         load_dotenv(Path(__file__).resolve().parents[1]/'.env')
         plan=BlockPlan.model_validate_json(args.plan.read_text());evidence=LectureEvidence.model_validate_json(args.evidence.read_text())
-        client=Gemini(default_model())
+        client=create_client(default_model())
         try:
             assets=export_diagrams(plan,evidence,'',args.output,client)
             print(json.dumps(assets,indent=2))

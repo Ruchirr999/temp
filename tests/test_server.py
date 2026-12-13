@@ -301,7 +301,7 @@ def test_local_katex_and_resume_demo(tmp_path):
     assert status==202
     resumed=wait(resuming)
     assert resumed['status']=='completed' and resumed['run_id']==job['run_id']
-    assert [p.name for p in runs.iterdir()]==[job['run_id']]
+    assert [p.name for p in runs.iterdir() if not p.name.startswith('.')]==[job['run_id']]
 
 
 def test_preview_remove_apply_undo(server_ctx,monkeypatch):

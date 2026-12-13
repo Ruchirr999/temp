@@ -41,7 +41,7 @@ class RunStore:
             old = self.manifest["config"]
             if {k:v for k,v in old.items() if k!="model"} != {k:v for k,v in config.items() if k!="model"}:
                 self.close()
-                raise ValueError("Resume configuration differs; only the Gemini model may be switched")
+                raise ValueError("Resume configuration differs; only the AI model may be switched")
             if old.get("model") != config.get("model"):
                 # Existing checkpoints retain their producer model. Only failed or invalid stages run with the new model.
                 history = self.manifest.setdefault("model_history", [old.get("model")])
@@ -77,14 +77,21 @@ class RunStore:
         Each stage owns a client (including repair calls); no shared usage cursor.
         Corrupt/invalid checkpoints are quarantined and regenerated.
         """
-        def fingerprint_for(args):
-            return content_hash({"version": PIPELINE_VERSION, "stage": name,
-                                 "schema": schema.model_json_schema(), "inputs": args})
+        from .prompts import SYSTEM
+        semantic_contract={"gateway":"ai-gateway-v1","system_hash":content_hash(SYSTEM)}
+        def fingerprint_for(args,legacy=False):
+            body={"version":PIPELINE_VERSION,"stage":name,"schema":schema.model_json_schema(),"inputs":args}
+            if not legacy: body["semantic_contract"]=semantic_contract
+            return content_hash(body)
         fingerprint=fingerprint_for(inputs)
         previous_model=self.manifest["stages"].get(name,{}).get("model")
         acceptable={fingerprint}
+        legacy_stage=not self.manifest["stages"].get(name,{}).get("semantic_contract")
+        if legacy_stage: acceptable.add(fingerprint_for(inputs,legacy=True))
         if previous_model and isinstance(inputs,dict) and "model" in inputs:
-            acceptable.add(fingerprint_for({**inputs,"model":previous_model}))
+            old_args={**inputs,"model":previous_model}
+            acceptable.add(fingerprint_for(old_args))
+            if legacy_stage: acceptable.add(fingerprint_for(old_args,legacy=True))
         path = self.run / "checkpoints" / f"{name}.json"
         if path.exists():
             try:
@@ -96,14 +103,21 @@ class RunStore:
                 result = schema.model_validate(cached["result"])
                 if check:
                     check(result)
-                self._record(name, status="completed", cache_hit=True, fingerprint=cached["fingerprint"])
+                # Upgrade a validated legacy checkpoint without changing its producer.
+                # Preserve its original requested model fingerprint for future resumes.
+                original_args={**inputs,"model":previous_model} if previous_model and isinstance(inputs,dict) and "model" in inputs else inputs
+                if legacy_stage:
+                    cached["fingerprint"]=fingerprint_for(original_args)
+                    save(path,cached)
+                self._record(name,status="completed",cache_hit=True,fingerprint=cached["fingerprint"],
+                             semantic_contract=semantic_contract)
                 return result
             except (OSError, KeyError, TypeError, ValueError):
                 path.rename(path.with_name(f"{name}.invalid-{uuid4().hex}.json"))
         with self.lock:
             attempt = self.manifest["stages"].get(name, {}).get("attempts", 0) + 1
         self._record(name, status="running", fingerprint=fingerprint, attempts=attempt,
-                     cache_hit=False, error=None, model=inputs.get("model") if isinstance(inputs,dict) else None, producer_model=None, producer_models=[])
+                     cache_hit=False, error=None, semantic_contract=semantic_contract, model=inputs.get("model") if isinstance(inputs,dict) else None, producer_model=None, producer_models=[])
         started = time.monotonic()
         client = None
         usage = []

@@ -25,8 +25,13 @@ from .block_records import BlockRecord, BlockRevision, CanvasBounds, build_block
 from .models import BlockPlan, LectureEvidence, NoteBlock
 from .runtime import save, PIPELINE_VERSION
 from .image_notes import MAX_IMAGE_BODY
-from .model_catalog import catalog, auto_switch_enabled, fallback_candidates, default_model
+from .model_catalog import auto_switch_enabled
+from .ai import catalog, fallback_candidates, default_model, is_configured, valid_model
 from .quota import QuotaLedger, quota_project_key
+from .job_store import JobJournal, acquire_worker, run_busy
+from .api_contracts import JobSubmission, ResumeSubmission, BoardCommand, api_spec
+from .validation import content_hash
+from .provenance import anchors
 
 WEB_DIR = Path(__file__).resolve().parent / 'web'
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -63,7 +68,12 @@ def _notebook_write_lock(run_dir):
 def _read_result(run_dir):
     generated = run_dir / 'result.json'
     overlay = run_dir / 'notebook.json'
-    return _normalize_result(json.loads((overlay if overlay.is_file() else generated).read_text(encoding='utf-8')), run_dir.name)
+    base=_normalize_result(json.loads(generated.read_text(encoding='utf-8')),run_dir.name)
+    if not overlay.is_file():
+        return base
+    from .notebook_state import reconcile_generation
+    edited=_normalize_result(json.loads(overlay.read_text(encoding='utf-8')),run_dir.name)
+    return reconcile_generation(edited,base)
 
 
 def _manifest_status(run_dir):
@@ -265,6 +275,7 @@ def answer_query(
     records = result.get('block_records', [])
     evidence_list = result.get('evidence', {}).get('evidence', [])
     evidence_map = {e['id']: e for e in evidence_list}
+    anchor_map=result.get('source_anchors') or anchors(result)
     rec_by_local = {r['local_id']: r for r in records}
     rec_by_block_id = {r['block_id']: r for r in records}
     block_by_local = {b['id']: b for b in blocks}
@@ -276,10 +287,22 @@ def answer_query(
         elif sid in rec_by_block_id:
             selected_locals.append(rec_by_block_id[sid]['local_id'])
 
+    # Explicit selection is authoritative; never expand stale/empty areas to the lecture.
+    if selected_block_ids and (len(selected_locals)!=len(selected_block_ids) or
+                               any(sid not in block_by_local for sid in selected_locals)):
+        return {'error':'Selection changed. Select the notes again.', 'code':'stale_selection','used_llm':False}
     if area_bounds and not selected_locals:
         for rec in records:
-            if _bounds_intersect(rec.get('canvas_bounds', {}), area_bounds):
+            if rec['local_id'] in block_by_local and _bounds_intersect(rec.get('canvas_bounds', {}), area_bounds):
                 selected_locals.append(rec['local_id'])
+        for b in blocks:
+            if b.get('bounds') and _bounds_intersect(b['bounds'],area_bounds):
+                selected_locals.append(b['id'])
+        if not selected_locals:
+            return {'error':'No visible notes in the selected area.', 'code':'empty_selection','used_llm':False}
+    if selected_locals:
+        blocks=[b for b in blocks if b['id'] in selected_locals]
+        block_by_local={b['id']:b for b in blocks}
 
     tokens = [t for t in re.findall(r'[a-z0-9_]+', query.lower()) if len(t) > 1]
     scored = []
@@ -330,26 +353,47 @@ def answer_query(
             sec=int(times[0]) if times else None
             link=b.get('source_url',source_url)
             refs.append(dict(origin=b.get('origin'),id=bid,number=b['order'],title=b['title'],seconds=sec,
+                source_anchors=[a for eid in b.get('evidence_ids',[]) for a in anchor_map.get(eid,[])],
+                block_revision=rec_by_local.get(bid,{}).get('revision'),
+                provenance=b.get('provenance') or ('generated_or_edited' if bid in rec_by_local else 'supplementary'),
                 url=f'{link}&t={sec}' if sec is not None and link else None))
         return dict(heading=heading,points=points,refs=refs,supplementary=supplementary)
     allowed={b['id'] for b in context}
     # Locate is a deterministic search; tutoring must never silently become a note lookup.
     if use_llm and mode == 'ask':
-        if not os.getenv('GEMINI_API_KEY'):
-            return {'error': 'Gemini is not configured. Set GEMINI_API_KEY in the project .env and restart the server.',
+        if not is_configured(model):
+            return {'error': 'Selected AI provider is not configured. Check API credentials and model settings.',
                     'code': 'missing_key', 'used_llm': False}
         client = None
         chosen_model = model or default_model()
         try:
-            from .provider import Gemini
-            client = Gemini(chosen_model)
+            from .ai import create_client
+            client = create_client(chosen_model)
             # Keep selected notes first. Avoid a second, failure-prone model request for retrieval.
             # General questions and quizzes benefit from coverage across the entire lecture.
-            if len(context) > 24:
+            if len(context) > 24 and not selected_locals:
                 relevant = [b for b in matched_blocks if b['id'] in allowed]
                 spread = [context[round(i*(len(context)-1)/18)] for i in range(19)]
                 unique = {b['id']: b for b in relevant + spread}
                 context = list(unique.values())
+            limit=24_000
+            def size(group):
+                ids=dict.fromkeys(i for b in group for i in b.get('evidence_ids',[]) if i in evidence_map)
+                return len(json.dumps([group,[evidence_map[i] for i in ids]],ensure_ascii=False))
+            if selected_locals and size(context)>limit:
+                return {'error':'Selected notes exceed the assistant context budget. Choose fewer notes.',
+                        'code':'context_limit','used_llm':False}
+            if size(context)>limit:
+                prioritized=list(dict.fromkeys(b['id'] for b in matched_blocks+context))
+                lookup={b['id']:b for b in context}
+                fitted=[]
+                for bid in prioritized:
+                    if bid in lookup and size(fitted+[lookup[bid]])<=limit:
+                        fitted.append(lookup[bid])
+                if not fitted:
+                    return {'error':'Notes exceed the assistant context budget; choose a smaller section.',
+                            'code':'context_limit','used_llm':False}
+                context=fitted
             allowed = {b['id'] for b in context}
             ev = list(dict.fromkeys(i for b in context for i in b.get('evidence_ids', []) if i in evidence_map))
             options = {}
@@ -383,27 +427,27 @@ def answer_query(
             raise
         except Exception as exc:
             code = getattr(exc, 'code', None)
-            print(f'Assistant Gemini failure: {type(exc).__name__} ({code or "no status"})', flush=True)
+            print(f'Assistant provider failure: {type(exc).__name__} ({code or "no status"})', flush=True)
             if code == 429 and 'spend or billing limit' in str(exc):
                 message = 'The Gemini project spend or billing limit was reached. Check the project billing settings; automatic switching has stopped.'
             elif code == 429 and 'local quota scheduler' in str(exc):
                 message = 'Local model quota is temporarily exhausted. Wait for capacity or shorten the request.'
             elif code == 429:
-                message = 'Gemini rate limit or daily quota reached. Wait for your quota to reset or choose another available model.'
+                message = 'AI provider rate limit or daily quota reached. Wait for your quota to reset or choose another available model.'
             elif code in (401, 403):
-                message = 'Gemini rejected the API key or project access. Check GEMINI_API_KEY and model permissions.'
+                message = 'AI provider rejected the API key or project access. Check GEMINI_API_KEY and model permissions.'
             elif code == 404:
-                message = 'This Gemini model is unavailable for your API key. Choose another model in the assistant.'
+                message = 'This model is unavailable for your API key. Choose another model in the assistant.'
             elif code == 400:
-                message = 'Gemini rejected this request. Try another model or remove the attachment.'
+                message = 'AI provider rejected this request. Try another model or remove the attachment.'
             else:
-                message = 'Gemini could not complete a valid answer. Retry or choose another model in the assistant.'
+                message = 'AI provider could not complete a valid answer. Retry or choose another model in the assistant.'
             return {'error': message, 'code': code or 'provider_error', 'model': chosen_model, 'used_llm': False}
         finally:
             if client:
                 try: client.close()
                 except Exception: pass
-    if attachment or attachment_text:return {'error':'Configure Gemini before asking about attachments.'}
+    if attachment or attachment_text:return {'error':'Configure an AI provider before asking about attachments.'}
     context_blocks=[b for b in matched_blocks if b['id'] in allowed]
     if any('origin' in b for b in blocks):
         entries=[section(b['title'],[b['learning_objective']],[b['id']]) for b in context_blocks] if scored else []
@@ -430,9 +474,43 @@ class JobManager:
     def __init__(self, runs_dir: Path):
         self.runs_dir = Path(runs_dir).resolve()
         self._lock = threading.Lock()
-        self._jobs: dict[str, dict] = {}
+        self.journal=JobJournal(self.runs_dir)
+        self._jobs=self.journal.all()
+        self._live=set()
+        self._processes={}
+        # Reconcile journal entries after process restart. A child that survived
+        # its parent still owns the run lock; never start a duplicate run.
+        if any(j['status'] in ('queued','running','cancel_requested') for j in self._jobs.values()):
+            try:
+                admission=acquire_worker(self.runs_dir)
+            except ValueError:
+                admission=None
+            if admission:
+                try:self._recover()
+                finally:admission.close()
 
-    def start_run(self, payload: dict) -> dict:
+    def _recover(self):
+        for job in self._jobs.values():
+            if job['status'] not in ('queued','running','cancel_requested') or job['job_id'] in self._live:
+                continue
+            folder=self.runs_dir/job['run_id']
+            if run_busy(folder):
+                continue
+            manifest=_manifest_status(folder)
+            job['can_resume']=manifest.get('config',{}).get('pipeline_version')==PIPELINE_VERSION
+            if manifest.get('execution_completed') and (folder/'result.json').exists():
+                job['status']='completed'
+                job['quality']=manifest.get('status')
+            else:
+                job.update(status='cancelled' if job['status']=='cancel_requested' else 'failed',
+                           error='Processing interrupted. Resume the same run to keep completed stages.')
+            self.journal.write(job)
+
+    def start_run(self, payload: dict, publisher=None) -> dict:
+        idem=payload.get('idempotency_key')
+        if idem is not None and (not isinstance(idem,str) or not 1<=len(idem)<=120):
+            raise ValueError('Invalid idempotency key')
+        fingerprint=content_hash(payload)
         workers = int(payload.get('workers') or 1)
         if not 1 <= workers <= 8:
             raise ValueError('workers must be 1–8')
@@ -469,20 +547,63 @@ class JobManager:
                     raise ValueError('duration must be a positive number')
                 cmd += ['--duration', str(duration)]
             cmd += ['--demo'] if demo else [url]
+        if not demo and not valid_model(model):
+            raise ValueError('Choose a configured model from the catalog')
         job_id = str(uuid4())
         job = {'job_id':job_id, 'status':'queued', 'run_id':run_id, 'url':url, 'demo':demo,
-               'error':None, 'logs':'', 'can_resume':False, 'model':model}
+               'error':None, 'logs':'', 'can_resume':False, 'model':model,
+               'quality':'not_evaluated','sync':'pending' if publisher else 'local_only',
+               'idempotency_key':idem,'input_hash':fingerprint,'created_at':time.time()}
         with self._lock:
-            if any(j['status'] in ('queued','running') for j in self._jobs.values()):
-                raise ValueError('A lecture is already processing; wait for it to finish')
-            self._jobs[job_id] = job
-        threading.Thread(target=self._execute, args=(job_id,cmd), daemon=True).start()
+            if idem:
+                previous=next((j for j in self._jobs.values() if j.get('idempotency_key')==idem),None)
+                if previous:
+                    if previous.get('input_hash')!=fingerprint: raise ValueError('Idempotency key already used with different input')
+                    return dict(previous)
+            admission=acquire_worker(self.runs_dir)
+            try:
+                self._jobs.update(self.journal.all())
+                if idem:
+                    previous=next((j for j in self._jobs.values() if j.get('idempotency_key')==idem),None)
+                    if previous:
+                        if previous.get('input_hash')!=fingerprint: raise ValueError('Idempotency key already used with different input')
+                        admission.close()
+                        return dict(previous)
+                self._recover()
+                if any(j['status'] in ('queued','running','cancel_requested') for j in self._jobs.values()):
+                    raise ValueError('A lecture is already processing; wait for it to finish')
+                self._jobs[job_id] = job
+                self._live.add(job_id)
+                self.journal.write(job)
+                threading.Thread(target=self._execute,args=(job_id,cmd,admission,publisher),daemon=True).start()
+            except Exception:
+                self._live.discard(job_id)
+                admission.close()
+                raise
         return dict(job)
 
-    def _execute(self, job_id, args):
+    def cancel(self,job_id):
+        with self._lock:
+            job=self._jobs.get(job_id)
+            if not job: raise KeyError('Unknown job')
+            if job['status'] in ('queued','running'):
+                job['status']='cancel_requested'
+                self.journal.write(job)
+                proc=self._processes.get(job_id)
+                if proc and proc.poll() is None: proc.terminate()
+            return dict(job)
+
+    def _execute(self, job_id, args, admission, publisher):
         with self._lock:
             job = self._jobs[job_id]
+            if job['status']=='cancel_requested':
+                job['status']='cancelled'
+                self.journal.write(job)
+                self._live.discard(job_id)
+                admission.close()
+                return
             job['status'] = 'running'
+            self.journal.write(job)
             run_id = job['run_id']
         run_dir = self.runs_dir/run_id
         try:
@@ -490,26 +611,49 @@ class JobManager:
             proc = subprocess.Popen([sys.executable,'-u','-m','lecture_planner',*args],
                                     cwd=WEB_DIR.parents[1], stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, bufsize=1)
-            key = os.getenv('GEMINI_API_KEY')
+            with self._lock:
+                self._processes[job_id]=proc
+                if job['status']=='cancel_requested': proc.terminate()
+            secrets=[os.getenv(k) for k in ('GEMINI_API_KEY','AI_COMPAT_API_KEY')]
             for line in proc.stdout:
-                if key:
-                    line = line.replace(key, '[REDACTED]')
+                for key in secrets:
+                    if key: line=line.replace(key,'[REDACTED]')
                 with self._lock:
                     job['logs'] = (job['logs']+line)[-MAX_LOG:]
+                    self.journal.write(job)
             proc.wait()
             manifest = _manifest_status(run_dir)
             with self._lock:
                 job['can_resume'] = manifest.get('config',{}).get('pipeline_version') == PIPELINE_VERSION
-                if proc.returncode == 0 and manifest.get('execution_completed') and (run_dir/'result.json').exists():
+                if job['status']=='cancel_requested':
+                    job['status']='cancelled'
+                elif proc.returncode == 0 and manifest.get('execution_completed') and (run_dir/'result.json').exists():
                     job['status'] = 'completed'
+                    job['quality']=manifest.get('status')
                 else:
                     job['status'] = 'failed'
                     from .sources import explain
                     job['error'] = explain(RuntimeError(job['logs'][-2000:]))
+                self.journal.write(job)
+            if publisher and job['status']=='completed':
+                try:
+                    publisher(run_dir)
+                    sync='synced'
+                except Exception:
+                    sync='failed'
+                with self._lock:
+                    job['sync']=sync
+                    self.journal.write(job)
         except Exception as exc:
             with self._lock:
                 job['status'] = 'failed'
                 job['error'] = 'Could not start processing. Check your local installation.'
+                self.journal.write(job)
+        finally:
+            with self._lock:
+                self._live.discard(job_id)
+                self._processes.pop(job_id,None)
+            admission.close()
 
     def active_jobs(self):
         with self._lock:
@@ -521,10 +665,17 @@ class JobManager:
 
     def get(self, job_id: str) -> dict | None:
         with self._lock:
+            if job_id not in self._live:
+                self._jobs.update(self.journal.all())
             job = self._jobs.get(job_id)
             if not job:
                 return None
             result = dict(job)
+            if job_id not in self._live and job['status'] in ('queued','running','cancel_requested'):
+                folder=self.runs_dir/job['run_id']
+                manifest=_manifest_status(folder)
+                if not run_busy(folder) and manifest.get('execution_completed') and (folder/'result.json').exists():
+                    result.update(status='completed',quality=manifest.get('status'),can_resume=True)
         manifest = _manifest_status(self.runs_dir/result['run_id'])
         stages = manifest.get('stages', {})
         result['progress'] = {
@@ -541,7 +692,7 @@ class JobManager:
 
 
 def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
-    from .accounts import config, Account
+    from .accounts import config, Account, CloudConflict, snapshot_version
     settings=config()
     managers={}
     manager_lock=threading.Lock()
@@ -551,6 +702,10 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
             return
 
         def _send_json(self, status: int, payload: dict):
+            if self.path.startswith('/v1/') and int(status)>=400:
+                payload={**payload,'code':payload.get('code') or {400:'invalid_request',401:'authentication_required',
+                    404:'not_found',409:'conflict',422:'invalid_request',429:'rate_limit'}.get(int(status),'request_failed'),
+                    'request_id':str(uuid4())}
             body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
             self.send_response(status)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
@@ -588,15 +743,24 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                     self.account=Account(settings,self.headers.get('Authorization',''))
                     self.root=runs_dir.parent/'account-runs'/self.account.id
                     with manager_lock:
-                        self.manager=managers.setdefault(self.account.id,JobManager(self.root))
+                        if self.account.id not in managers:
+                            managers[self.account.id]=JobManager(self.root)
+                        self.manager=managers[self.account.id]
                 except Exception:
                     self._send_json(401,{'error':'Sign in required'})
                     return False
             return True
 
-        def _persist(self,folder,data):
+        def _persist(self,folder,data,expected_version):
+            overlay=folder/'notebook.json'
+            if overlay.exists():
+                prior=json.loads(overlay.read_text())
+                base=data.get('source',{}).get('generation_base')
+                if base and base!=prior.get('source',{}).get('generation_base') and prior.get('history'):
+                    from .validation import content_hash
+                    save(folder/'history-archive'/(content_hash(prior)+'.json'),prior)
             if self.account:
-                self.account.persist(folder,data)
+                self.account.persist(folder,data,expected_version=expected_version)
             else:
                 save(folder/'notebook.json',data)
 
@@ -605,6 +769,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 length = int(self.headers.get('Content-Length','0') or 0)
                 path=urlparse(self.path).path
                 limit={'/api/import':18_000_000,'/api/note-image':MAX_IMAGE_BODY,'/api/board':4_000_000,'/api/query-stream':MAX_IMAGE_BODY,'/api/query':MAX_IMAGE_BODY}.get(path,MAX_BODY)
+                if path.startswith('/v1/boards/') and path.endswith('/commands'): limit=4_000_000
                 if not 0 <= length <= limit or self.headers.get_content_type()!='application/json':
                     return None
                 raw = self.rfile.read(length)
@@ -618,6 +783,12 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 return
             parsed = urlparse(self.path)
             path = parsed.path
+            if path=='/v1/openapi.json':
+                return self._send_json(200,api_spec())
+            if path=='/v1/ai/models':path='/api/config'
+            elif path=='/v1/ai/quota':path='/api/quota'
+            elif path.startswith('/v1/jobs/'):path='/api/jobs/'+path.removeprefix('/v1/jobs/')
+            elif path.startswith('/v1/boards/'):path='/api/runs/'+path.removeprefix('/v1/boards/')
 
             if path in ('/imports.js', '/canvas-camera.js'):
                 return self._send_bytes(200,'text/javascript; charset=utf-8',(WEB_DIR/path[1:]).read_bytes())
@@ -646,11 +817,6 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                                             'routing_policy':'quota-v1','fallback_models':list(fallback_candidates(default_model()))})
             if not self._session():
                 return
-            if self.account and path=='/api/runs':
-                try:
-                    self.account.restore(self.root)
-                except Exception:
-                    return self._send_json(503,{'error':'Cloud restore failed. Check database migration.'})
             if path == '/api/quota':
                 key=os.getenv("GEMINI_API_KEY")
                 try:
@@ -706,17 +872,15 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 if not job:
                     self._send_json(HTTPStatus.NOT_FOUND, {'error': 'Job not found'})
                     return
-                if self.account and job['status']=='completed':
-                    folder=self.root/job['run_id']
-                    try:
-                        if not (folder/'cloud-version.json').exists():
-                            self.account.persist(folder,_read_result(folder))
-                    except Exception:
-                        job.update(status='failed',error='Local result ready, cloud save failed. Retry after sign-in.')
                 self._send_json(HTTPStatus.OK, job)
                 return
 
             parts = [unquote(p) for p in path.strip('/').split('/') if p]
+            if len(parts)==4 and parts[:2]==['api','runs'] and parts[3]=='generated':
+                folder=_safe_run_dir(self.root,parts[2])
+                if not folder or not (folder/'result.json').is_file():
+                    return self._send_json(404,{'error':'Generation unavailable'})
+                return self._send_json(200,_normalize_result(json.loads((folder/'result.json').read_text()),folder.name))
             if len(parts) == 3 and parts[0] == 'api' and parts[1] == 'runs':
                 run_id = parts[2]
                 run_dir = _safe_run_dir(self.root, run_id)
@@ -729,6 +893,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                     self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {'error':'Invalid saved run'})
                     return
                 result['visible']=board.visible(result)
+                result['source_anchors']=anchors(result)
                 result.pop('history',None)
                 result['pipeline_status'] = _manifest_status(run_dir).get('status')
                 self._send_json(HTTPStatus.OK, result)
@@ -771,9 +936,43 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 self._send_json(HTTPStatus.BAD_REQUEST, {'error': 'Invalid JSON body'})
                 return
 
+            if path.startswith('/v1/'):
+                try:
+                    parts=path.strip('/').split('/')
+                    if path=='/v1/jobs':
+                        payload=JobSubmission.model_validate(payload).model_dump(exclude_none=True,exclude={'task'})
+                        path='/api/runs'
+                    elif len(parts)==4 and parts[:2]==['v1','jobs'] and parts[3]=='resume':
+                        previous=self.manager.get(parts[2])
+                        if not previous:
+                            return self._send_json(404,{'error':'Job unavailable'})
+                        payload=ResumeSubmission.model_validate(payload).model_dump(exclude_none=True)
+                        payload['resume_run_id']=previous['run_id']
+                        path='/api/runs'
+                    elif len(parts)==4 and parts[:2]==['v1','jobs'] and parts[3] in ('cancel','sync'):
+                        path='/api/jobs/'+parts[2]+'/'+parts[3]
+                    elif len(parts)==4 and parts[:2]==['v1','boards'] and parts[3]=='commands':
+                        cmd=BoardCommand.model_validate(payload)
+                        payload=cmd.model_dump(exclude={'expected_board_version'})
+                        payload.update(run_id=parts[2],version=cmd.expected_board_version)
+                        path='/api/board'
+                    else:
+                        return self._send_json(404,{'error':'Unknown v1 endpoint'})
+                except ValidationError:
+                    return self._send_json(422,{'error':'Invalid v1 request','code':'invalid_request'})
+            if path=='/api/account/restore':
+                if not self.account:
+                    return self._send_json(200,{'sync':'local_only'})
+                try:
+                    self.account.restore(self.root)
+                    return self._send_json(200,{'sync':'synced'})
+                except Exception:
+                    return self._send_json(503,{'error':'Cloud restore failed. Local notebooks retained.'})
             if path == '/api/import':
                 from .imports import dispatch
                 from .sources import explain
+                if payload.get('model') is not None and not valid_model(payload['model']):
+                    return self._send_json(400,{'error':'Choose an available model from the catalog'})
                 try:
                     response=dispatch(self.root,payload,self.account)
                 except Exception as exc:
@@ -783,7 +982,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
             if path == '/api/note-image':
                 from .image_notes import image_payload, generate_image_note
                 from .sources import Problem
-                from .provider import Gemini
+                from .ai import create_client
                 folder=_safe_run_dir(self.root,payload.get('run_id'))
                 if not folder or not (folder/'result.json').is_file():
                     return self._send_json(404,{'error':'Lecture unavailable. Open a lecture before adding a note.'})
@@ -791,10 +990,10 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                     mime,raw,instruction=image_payload(payload)
                 except Problem as exc:
                     return self._send_json(400,{'error':str(exc)})
-                if not use_llm or not os.getenv('GEMINI_API_KEY'):
-                    return self._send_json(503,{'error':'Configure Gemini to generate notes from images.'})
+                if not use_llm or not is_configured(payload.get('model')):
+                    return self._send_json(503,{'error':'Configure an AI provider to generate notes from images.'})
                 try:
-                    client=Gemini(default_model())
+                    client=create_client(payload.get('model') or default_model())
                     try:
                         draft=generate_image_note(client,mime,raw,instruction)
                     finally:
@@ -806,12 +1005,12 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 except Exception as exc:
                     code=getattr(exc,'code',None)
                     if code==429:
-                        return self._send_json(429,{'error':'Gemini usage limit reached. Retry after your quota resets.'})
+                        return self._send_json(429,{'error':'AI provider usage limit reached. Retry after your quota resets.'})
                     if code in (401,403):
-                        return self._send_json(503,{'error':'Gemini access denied. Check the configured API key.'})
+                        return self._send_json(503,{'error':'AI provider access denied. Check the configured API key.'})
                     if code==400:
-                        return self._send_json(422,{'error':'Gemini rejected the image. Try a fresh PNG, JPEG or WebP.'})
-                    return self._send_json(502,{'error':'Gemini could not generate the note. Retry or try a clearer image.'})
+                        return self._send_json(422,{'error':'AI provider rejected the image. Try a fresh PNG, JPEG or WebP.'})
+                    return self._send_json(502,{'error':'AI provider could not generate the note. Retry or try a clearer image.'})
 
             if path == '/api/board':
                 from copy import deepcopy
@@ -820,15 +1019,31 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                     return self._send_json(404,{'error':'Lecture unavailable'})
                 try:
                     with _notebook_write_lock(folder):
+                        expected_version=snapshot_version(folder)
                         data=_read_result(folder)
+                        command_id=payload.get('command_id')
+                        if command_id is not None and (not isinstance(command_id,str) or not 1<=len(command_id)<=120):
+                            raise ValueError('Invalid command ID')
+                        commands=data.setdefault('source',{}).setdefault('recent_board_commands',{})
+                        fingerprint=content_hash({k:v for k,v in payload.items() if k not in ('version','command_id')})
+                        if command_id in commands:
+                            if commands[command_id]!=fingerprint:
+                                return self._send_json(409,{'error':'Command ID already used with different input'})
+                            return self._send_json(200,{'version':data.get('board_version',0),'duplicate':True})
                         if payload['version']!=data.get('board_version',0):
                             return self._send_json(409,{'error':'Board changed. Reload before editing.'})
                         old=deepcopy(board.snapshot(data))
                         board.change(data,payload)
                         if payload['action'] not in ('undo','redo'):
                             board.remember(data,old)
-                        self._persist(folder,data)
+                        if command_id:
+                            # Undo must not undo deduplication history.
+                            commands[command_id]=fingerprint
+                            data['source']['recent_board_commands']=dict(list(commands.items())[-200:])
+                        self._persist(folder,data,expected_version)
                         return self._send_json(200,{'version':data['board_version']})
+                except CloudConflict as exc:
+                    return self._send_json(409,{'error':str(exc)})
                 except (KeyError,IndexError,ValueError,TypeError,AttributeError):
                     return self._send_json(400,{'error':'Action unavailable or nothing to undo/redo.'})
 
@@ -843,9 +1058,31 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                     return self._send_json(409,{'error':str(exc)})
                 return self._send_json(200,result)
 
+            if path.startswith('/api/jobs/') and path.endswith('/cancel'):
+                try:
+                    return self._send_json(200,self.manager.cancel(path.split('/')[3]))
+                except KeyError:
+                    return self._send_json(404,{'error':'Job unavailable'})
+            if path.startswith('/api/jobs/') and path.endswith('/sync'):
+                job=self.manager.get(path.split('/')[3])
+                if not job or job['status']!='completed' or not self.account:
+                    return self._send_json(400,{'error':'No completed cloud job to sync'})
+                folder=self.root/job['run_id']
+                try:
+                    with _notebook_write_lock(folder):
+                        self.account.persist(folder,_read_result(folder),expected_version=snapshot_version(folder))
+                    with self.manager._lock:
+                        self.manager._jobs[job['job_id']]['sync']='synced'
+                        self.manager.journal.write(self.manager._jobs[job['job_id']])
+                    return self._send_json(200,{'sync':'synced'})
+                except Exception:
+                    return self._send_json(409,{'error':'Cloud sync needs review; local result retained'})
             if path == '/api/runs':
                 try:
-                    job = self.manager.start_run(payload)
+                    def publish(folder):
+                        with _notebook_write_lock(folder):
+                            self.account.persist(folder,_read_result(folder),expected_version=snapshot_version(folder))
+                    job = self.manager.start_run(payload,publisher=publish if self.account else None)
                 except (ValueError, TypeError, AttributeError) as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {'error': str(exc)})
                     return
@@ -854,7 +1091,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
 
             if path == '/api/edit':
                 from .assistant import propose, commit_revision
-                from .provider import Gemini
+                from .ai import create_client
                 run = _safe_run_dir(self.root,payload.get('run_id'))
                 if not run:
                     return self._send_json(404,{'error':'Unknown run'})
@@ -871,10 +1108,10 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                         prompt=payload['prompt'].strip()
                         if not prompt or len(prompt)>8000:
                             raise ValueError()
-                        if not use_llm or not os.getenv('GEMINI_API_KEY'):
-                            return self._send_json(503,{'error':'Configure Gemini to edit blocks.'})
-                        model=default_model()
-                        client=Gemini(model)
+                        if not use_llm or not is_configured(payload.get('model')):
+                            return self._send_json(503,{'error':'Configure an AI provider to edit blocks.'})
+                        model=payload.get('model') or default_model()
+                        client=create_client(model)
                         try:
                             candidate=propose(data,rec,prompt,client)
                         finally:
@@ -885,6 +1122,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                         proposals[token]=(run,rec['block_id'],rec['revision'],candidate,prompt,model)
                         return self._send_json(200,{'token':token,'block':candidate.model_dump(mode='json')})
                     with _notebook_write_lock(run):
+                        expected_version=snapshot_version(run)
                         data,rec=current()
                         if action=='undo' and rec['revision']>1:
                             candidate=NoteBlock.model_validate(rec['revisions'][-2]['content'])
@@ -901,9 +1139,9 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                             raise ValueError()
                         commit_revision(data,rec,candidate,prompt,model)
                         board.remember(data,board.snapshot(_read_result(run)))
-                        self._persist(run,data)
+                        self._persist(run,data,expected_version)
                     return self._send_json(200,{'ok':True})
-                except StaleRevision:
+                except (StaleRevision,CloudConflict):
                     return self._send_json(409,{'error':'Block changed. Refresh before editing.'})
                 except Exception:
                     return self._send_json(422,{'error':'Could not complete this edit. Check the prompt and provider availability.'})
@@ -939,12 +1177,15 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                     self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {'error':'Invalid saved run'})
                     return
                 if payload.get('scope')=='notebook':
+                    # Notebook-wide scope is explicit, not a fallback for a stale selection.
+                    area=None
                     listing=list_runs(self.root)['runs']
                     active=next((x for x in listing if x['run_id']==run_id),None)
                     if not active:
                         return self._send_json(404,{'error':'Lecture unavailable'})
                     combined=[]
                     observations=[]
+                    all_anchors={}
                     for row in listing:
                         if row['notebook_id']!=active['notebook_id']: continue
                         folder=_safe_run_dir(self.root,row['run_id'])
@@ -961,16 +1202,19 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                                 el['evidence_ids']=[prefix+i for i in el['evidence_ids']]
                             combined.append(b)
                         observations.extend({**e,'id':row['run_id']+'::'+e['id']} for e in lecture['evidence']['evidence'])
+                        all_anchors.update({row['run_id']+'::'+eid:a for eid,a in anchors(lecture).items()})
                     from .imports import references
                     combined.extend(references(self.root,{r['run_id'] for r in listing if r['notebook_id']==active['notebook_id']}))
-                    result={'plan':{'blocks':combined},'evidence':{'evidence':observations},'block_records':[]}
+                    result={'plan':{'blocks':combined},'evidence':{'evidence':observations},'block_records':[],'source_anchors':all_anchors}
                     selected=[]
                 from .query_attachments import parse_attachment,partial_answer_preview
                 from .sources import Problem
                 try:attachment,attachment_text=parse_attachment(payload.get('attachment'))
                 except Problem as exc:return self._send_json(400,{'error':str(exc)})
                 requested_model=payload.get('model')
-                model=requested_model if isinstance(requested_model,str) and (requested_model==os.getenv('GEMINI_MODEL') or any(x['id']==requested_model for x in catalog())) else None
+                if requested_model is not None and not valid_model(requested_model):
+                    return self._send_json(400,{'error':'Choose an available model from the catalog','code':'invalid_model'})
+                model=requested_model
                 streaming=path=='/api/query-stream'
                 callback=None
                 if streaming:
@@ -1025,6 +1269,7 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 return
             try:
                 with _notebook_write_lock(run_dir):
+                    expected_version=snapshot_version(run_dir)
                     result = _read_result(run_dir)
                     if len(parts)==4 and parts[3]=='metadata':
                         if set(payload)-{'notebook_id','chapter_id'}:
@@ -1045,8 +1290,8 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                         self._send_json(HTTPStatus.NOT_FOUND, {'error':'Not found'})
                         return
                     board.remember(result,board.snapshot(_read_result(run_dir)))
-                    self._persist(run_dir,result)
-            except StaleRevision as exc:
+                    self._persist(run_dir,result,expected_version)
+            except (StaleRevision,CloudConflict) as exc:
                 self._send_json(HTTPStatus.CONFLICT, {'error':str(exc)})
                 return
             except KeyError:

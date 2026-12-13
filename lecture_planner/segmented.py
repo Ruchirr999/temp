@@ -8,8 +8,8 @@ from pathlib import Path
 from uuid import uuid4
 from dotenv import load_dotenv
 from .models import LectureEvidence, BlockPlan, Audit, AuditIssue, Gap, Span, RecoveryAudit, Record
-from .provider import Gemini
-from .model_catalog import default_model
+from .ai import create_client
+from .ai import default_model
 from .planning import validate_or_repair_plan
 from .validation import normalize_youtube, validate_evidence, validate_plan, normalize_audit, validate_audit, uncovered_topics
 from .prompts import EXTRACT, PLAN, AUDIT
@@ -225,7 +225,7 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
         raise ValueError("max_repairs must be in 0..10")
     model = model or default_model()
     workers = max(1, min(8, int(workers or 1)))
-    factory = factory or (lambda: Gemini(model))
+    factory = factory or (lambda: create_client(model))
     prior = json.loads(Path(prior_audit).read_text()) if prior_audit else None
     run = Path(resume) if resume else Path(output) / str(uuid4())
     if resume and prior is None and (run/"manifest.json").exists():

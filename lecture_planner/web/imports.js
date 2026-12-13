@@ -180,10 +180,10 @@
           <div class="imp-field-head">${icon('book')}<h3>Chapter organization</h3></div>
           <div class="imp-mode" role="group" aria-label="Chapter organization">
             <label><input type="radio" name="impMode" id="impModeQuick" value="quick" checked><span><strong>By source</strong><small>One chapter per source.</small></span></label>
-            <label><input type="radio" name="impMode" id="impModeSmart" value="smart"><span><strong>AI grouping</strong><small>Group related topics with Gemini.</small></span></label>
+            <label><input type="radio" name="impMode" id="impModeSmart" value="smart"><span><strong>AI grouping</strong><small>Group related topics with the configured AI.</small></span></label>
           </div>
         </section>
-        <div class="imp-notice">${icon('info')}<span>Media and PDFs are sent to Gemini for extraction. AI grouping and generation send extracted content to Gemini and may incur charges. Drafts are stored locally. Check AI-reported pages and times.</span></div>
+        <div class="imp-notice">${icon('info')}<span>Media and PDFs are sent to the configured AI provider for extraction. AI grouping and generation send extracted content to Gemini and may incur charges. Drafts are stored locally. Check AI-reported pages and times.</span></div>
         <section class="imp-drafts" id="impDrafts"></section>
       </div>
       <footer class="imp-footer"><span class="imp-footer-note" id="impSelectionSummary">Add links, files or text to get started.</span><button class="primary" id="impStart" disabled>Prepare outline ${icon('arrow')}</button></footer>
@@ -301,7 +301,7 @@
   async function request(payload){
     let r,d;
     try{
-      r=await fetch('/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      r=await fetch('/api/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,model:document.getElementById('defaultModelChoice')?.value||undefined})});
       d=await r.json();
     }catch{
       throw Error('Connection interrupted. Check the server and reopen drafts before retrying.');
@@ -538,7 +538,7 @@
   el('Reference').onclick=()=>run(()=>save(doc.anchor?'detach':'reference'));
   el('Generate').onclick=()=>run(async()=>{
     check();
-    if(!await confirmImport('Generate whiteboards?',outline.chapters.length+' boards will be created in '+el('Book').value+'. '+outline.excluded.length+' topics will be excluded. Gemini usage may incur charges.','Generate boards')){msg('');return}
+    if(!await confirmImport('Generate whiteboards?',outline.chapters.length+' boards will be created in '+el('Book').value+'. '+outline.excluded.length+' topics will be excluded. AI provider usage may incur charges.','Generate boards')){msg('');return}
     await save();
     const result=await job({...payload('generate'),approved:true});
     await loadRuns(result.ids[0]);dialog.close();

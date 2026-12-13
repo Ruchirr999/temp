@@ -108,6 +108,8 @@ def finalize(run, config, evidence, plan, audit, store, factory=None, demo=False
     result = RunResult.model_validate(result).model_dump(mode="json", exclude_unset=True)
     for name in ("evidence", "plan", "audit"):
         save(run/f"{name}.json", result[name])
+    from .validation import content_hash
+    save(run/"generations"/(content_hash(result)+".json"), result)
     save(run/"result.json", result)
     (run/"blocks.md").write_text(report(config["url"], evidence, plan, status, audit, config.get("citations")))
     store.set_status(status, execution_completed=True, metrics=metrics)

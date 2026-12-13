@@ -11,10 +11,13 @@ from .validation import validate_plan,content_hash,normalize_audit
 from .sources import video_length,Readings,parse,playlist,Unit,Problem,explain
 from .outlines import Outline,Chapter,validate,suggest,regroup
 from .runtime import RunStore,save,SCHEMA_VERSION
-from .provider import Gemini
-from .model_catalog import default_model
+from .job_store import acquire_worker
+from .ai import create_client
+from .ai import default_model
 from .prompts import PLAN
 from .output import finalize
+from .academic_quality import (AuthoredNotes, author_prompt, ensure_instructional_elements, authored_subset,
+    complete_authoring, repair_authoring, apply_authoring, quality_issues)
 from .segmented import merge
 
 lock=threading.Lock()
@@ -35,15 +38,30 @@ def batches(units):
 def chapter(root,draft,book,ch,units,model,language,factory,progress):
     lookup={u.id:u for u in units}
     selected=[lookup[i] for i in ch.units]
-    fingerprint=content_hash([book,ch.title,[u.model_dump() for u in selected],language,model,PLAN])
+    fingerprint=content_hash([[u.model_dump() for u in selected],language])
     rid=str(uuid5(UUID(draft),fingerprint))
     run=root/rid
-    if (run/'result.json').is_file() and (run/'manifest.json').is_file():
-        if json.loads((run/'manifest.json').read_text()).get('execution_completed'):
-            return rid
     refs={u.id:u.model_dump(exclude={'text','id'}) for u in selected}
+    # Reuse legacy imports only when the exact approved source units match.
+    if not run.exists():
+        legacy=str(uuid5(UUID(draft),content_hash([book,ch.title,[u.model_dump() for u in selected],language,model,PLAN])))
+        if (root/legacy/'manifest.json').is_file():
+            rid=legacy;run=root/rid
+    if (run/'result.json').is_file() and (run/'manifest.json').is_file():
+        manifest=json.loads((run/'manifest.json').read_text())
+        metrics=json.loads((run/'result.json').read_text()).get('metrics',{})
+        if (manifest.get('execution_completed') and metrics.get('authored_elements',0)==metrics.get('total_elements',-1)
+                and not any(stage.get('status')=='pending' for stage in manifest.get('stages',{}).values())):
+            return rid
     config=dict(schema_version=SCHEMA_VERSION,pipeline_version='import-1',notebook_id=book,
         chapter_id=ch.title,url='',model=model,language=language,citations=refs,draft=draft)
+    if (run/'manifest.json').exists():
+        # Display labels are independent of generation identity. Honor the
+        # original approved revision and permit a model change on resume.
+        old=json.loads((run/'manifest.json').read_text())['config']
+        if old.get('citations')!=refs or old.get('language')!=language:
+            raise Problem('Approved source revision changed; create a new generation.')
+        config={**old,'model':model}
     store=RunStore(run,config)
     try:
         groups=[]
@@ -71,6 +89,18 @@ def chapter(root,draft,book,ch,units,model,language,factory,progress):
                         BlockPlan,raw_path=path.with_suffix('.retry.json'))
                 return plan
             plan=store.stage(f'p{n}',BlockPlan,prompt,create,check,factory)
+            plan=ensure_instructional_elements(evidence,plan)
+            ap=author_prompt(evidence,plan,language)
+            def author(client,path):
+                candidate=client.generate(ap,AuthoredNotes,raw_path=path)
+                return repair_authoring(candidate,plan,client,ap,path)
+            def check_author(candidate):
+                if len(authored_subset(candidate,plan).elements)!=len(candidate.elements):
+                    raise ValueError('Invalid authored element references')
+            authored=store.stage(f'author{n}',AuthoredNotes,ap,author,check_author,factory,
+                                 cache_if=lambda candidate:complete_authoring(candidate,plan))
+            plan=apply_authoring(plan,authored)
+            check(plan)
             audit_prompt=('Compare notes against these supplied extracts. Flag omissions, conflicts, unsupported statements, '
                           'equation errors and prerequisite gaps. Only reference existing block IDs, with null spans. '
                           'Do not claim to have verified original media. '+evidence.model_dump_json()+plan.model_dump_json())
@@ -82,6 +112,7 @@ def chapter(root,draft,book,ch,units,model,language,factory,progress):
                 issues.append(issue)
             groups.append((evidence,plan))
         ev,plan=merge(groups)
+        issues.extend(quality_issues(ev,plan))
         issues.append(AuditIssue(severity='warning',description='Review imported citations and extracted material against the originals.',span=None,block_ids=[]))
         finalize(run,config,ev,plan,Audit(issues=issues,coverage_assessment='Checked against imported extracts only.'),store,factory)
         return rid
@@ -94,8 +125,8 @@ def chapter(root,draft,book,ch,units,model,language,factory,progress):
 
 def execute(root,p,progress,factory=None):
     action=p['action']
-    model=default_model()
-    factory=factory or (lambda:Gemini(model))
+    model=p.get('model') or default_model()
+    factory=factory or (lambda:create_client(model))
     if action not in {'import','save','generate','load','split','suggest','count','reference','detach'}:
         raise Problem('Choose an available import action.')
     if action=='import':
@@ -302,7 +333,9 @@ def dispatch(root,p,account=None):
     with lock:
         if root in active:
             raise Problem('Another import is running. Wait for it to finish before retrying.')
+        admission=acquire_worker(root)
         active[root]=job
+        save(file,dict(status='running',message='Queued'))
     def progress(message):
         save(file,dict(status='running',message=message))
     def work():
@@ -315,7 +348,7 @@ def dispatch(root,p,account=None):
                         from .server import _notebook_write_lock,_read_result
                         with _notebook_write_lock(folder):
                             try:
-                                account.persist(folder,_read_result(folder))
+                                account.persist(folder,_read_result(folder),expected_version=None)
                             except Exception as exc:
                                 raise Problem('Boards saved locally. Sign in again and retry this draft to sync them.') from exc
             reply=dict(status='done',result=result)
@@ -326,6 +359,7 @@ def dispatch(root,p,account=None):
                 save(file,reply)
             finally:
                 active.pop(root,None)
+                admission.close()
     try:
         for old in (root/'.imports'/'cache').glob('*.json'):
             if time.time()-old.stat().st_mtime>86400:
@@ -338,6 +372,7 @@ def dispatch(root,p,account=None):
     except Exception:
         with lock:
             active.pop(root,None)
+            admission.close()
         raise
     return {'job':job}
 
