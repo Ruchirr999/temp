@@ -28,7 +28,7 @@ from .image_notes import MAX_IMAGE_BODY
 from .model_catalog import auto_switch_enabled
 from .ai import catalog, fallback_candidates, default_model, is_configured, valid_model
 from .quota import QuotaLedger, quota_project_key
-from .job_store import JobJournal, acquire_worker, run_busy
+from .job_store import JobJournal, acquire_worker, run_busy, worker_busy
 from .api_contracts import JobSubmission, ResumeSubmission, BoardCommand, api_spec
 from .validation import content_hash
 from .provenance import anchors
@@ -498,7 +498,8 @@ class JobManager:
                 continue
             manifest=_manifest_status(folder)
             job['can_resume']=manifest.get('config',{}).get('pipeline_version')==PIPELINE_VERSION
-            if manifest.get('execution_completed') and (folder/'result.json').exists():
+            if (manifest.get('execution_completed') and (folder/'result.json').exists()
+                    and (folder/'manifest.json').stat().st_mtime>=job.get('created_at',0)):
                 job['status']='completed'
                 job['quality']=manifest.get('status')
             else:
@@ -655,18 +656,29 @@ class JobManager:
                 self._processes.pop(job_id,None)
             admission.close()
 
+    def _refresh_journal(self):
+        # Never replace a live worker's mutable job dictionary with an on-disk copy.
+        self._jobs.update({k:v for k,v in self.journal.all().items() if k not in self._live})
+
+    def _active(self,job):
+        if job['status'] not in ('queued','running','cancel_requested'): return False
+        return (job['job_id'] in self._live or worker_busy(self.runs_dir)
+                or run_busy(self.runs_dir/job['run_id']))
+
     def active_jobs(self):
         with self._lock:
-            return [{"job_id":j["job_id"],"run_id":j["run_id"]} for j in self._jobs.values() if j["status"] in ("queued","running")]
+            self._refresh_journal()
+            return [{"job_id":j["job_id"],"run_id":j["run_id"]} for j in self._jobs.values() if self._active(j)]
 
     def active_run_ids(self):
         with self._lock:
-            return {j["run_id"] for j in self._jobs.values() if j["status"] in ("queued","running")}
+            self._refresh_journal()
+            return {j["run_id"] for j in self._jobs.values() if self._active(j)}
 
     def get(self, job_id: str) -> dict | None:
         with self._lock:
             if job_id not in self._live:
-                self._jobs.update(self.journal.all())
+                self._refresh_journal()
             job = self._jobs.get(job_id)
             if not job:
                 return None
@@ -674,8 +686,14 @@ class JobManager:
             if job_id not in self._live and job['status'] in ('queued','running','cancel_requested'):
                 folder=self.runs_dir/job['run_id']
                 manifest=_manifest_status(folder)
-                if not run_busy(folder) and manifest.get('execution_completed') and (folder/'result.json').exists():
-                    result.update(status='completed',quality=manifest.get('status'),can_resume=True)
+                if not self._active(job):
+                    resumable=manifest.get('config',{}).get('pipeline_version')==PIPELINE_VERSION
+                    if (manifest.get('execution_completed') and (folder/'result.json').exists()
+                            and (folder/'manifest.json').stat().st_mtime>=job.get('created_at',0)):
+                        result.update(status='completed',quality=manifest.get('status'),can_resume=resumable)
+                    else:
+                        result.update(status='cancelled' if job['status']=='cancel_requested' else 'failed',
+                                      error='Processing interrupted; resume saved stages.',can_resume=resumable)
         manifest = _manifest_status(self.runs_dir/result['run_id'])
         stages = manifest.get('stages', {})
         result['progress'] = {

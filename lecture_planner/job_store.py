@@ -26,8 +26,8 @@ def acquire_worker(root):
     return fp
 
 
-def run_busy(folder):
-    path=folder/'.run.lock'
+def lock_busy(path):
+    path=Path(path)
     if not path.exists(): return False
     with path.open('a') as fp:
         try:
@@ -35,6 +35,14 @@ def run_busy(folder):
         except BlockingIOError:
             return True
         return False
+
+
+def run_busy(folder):
+    return lock_busy(folder/'.run.lock')
+
+
+def worker_busy(root):
+    return lock_busy(root/'.worker.lock')
 
 
 class JobJournal:

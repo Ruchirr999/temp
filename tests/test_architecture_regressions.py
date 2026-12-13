@@ -203,3 +203,19 @@ from lecture_planner.ai import catalog
 assert catalog()
 """
     subprocess.run([sys.executable,'-c',script],check=True)
+
+
+def test_refresh_does_not_replace_running_job_and_interrupted_status(tmp_path):
+    from lecture_planner.job_store import JobJournal
+    job_id=str(uuid4())
+    job=dict(job_id=job_id,run_id=str(uuid4()),status='running',created_at=time.time(),logs='')
+    manager=JobManager(tmp_path)
+    manager._jobs[job_id]=job
+    manager._live.add(job_id)
+    JobJournal(tmp_path).write(job)
+    manager.get('some-other-job')
+    assert manager._jobs[job_id] is job
+    manager._live.clear()
+    assert manager.get(job_id)['status']=='failed'
+    assert manager.active_jobs()==[]
+    assert JobManager(tmp_path).get(job_id)['status']=='failed'
