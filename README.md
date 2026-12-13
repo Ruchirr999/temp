@@ -109,3 +109,7 @@ Normal view / Pan (H), Select area (V), Draw (P), Eraser (E), and Arrow (A) are 
 ### Automatic Gemini model routing
 
 The selected Gemini model is the preferred model. By default, the provider tries other catalog candidates on quota, model availability/capability, or exhausted transient service errors. Fallback is bounded by the existing six-request budget per generation (including repairs), retains validated checkpoints, records actual producer models in manifests and results, and shares cooldowns between parallel clients in the same process. No switch on invalid credentials, invalid input, or safety blocks. Set `GEMINI_AUTO_SWITCH=0` to use a fixed model, or set `GEMINI_FALLBACK_MODELS` to a comma-separated subset of catalog IDs. Use a billing-disabled project: the catalog is not a guarantee of free quota or eligibility.
+
+### Academic authoring and quality checks
+
+Live generation now independently rechecks each original clip for missed evidence, composes note prose in a separate checkpoint, enforces source-supported equation/diagram/example elements, consolidates neighboring topic containers without discarding distinct evidence, and recovers substantive audit warnings. Incomplete authoring remains visible and resumable. Review the [same-lecture comparison](docs/phase1-quality-iteration.md) before treating notes as verified; structural checks and AI audits cannot establish source completeness.

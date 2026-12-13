@@ -2133,10 +2133,10 @@
         state.trash.map(t=>['Restore '+(t.kind==='book'?'notebook':t.kind)+' · '+t.title+' ('+t.ids.length+')',()=>change({action:'restore',id:t.id})]));
       tree.append(trash);
       if(state.resumable?.length){
-        const title=document.createElement('div');title.className='library-label';title.textContent='INTERRUPTED RUNS';tree.append(title);
+        const title=document.createElement('div');title.className='library-label';title.textContent='RESUMABLE RUNS';tree.append(title);
         for(const item of state.resumable){
           const btn=document.createElement('button');btn.className='resume-run-item';btn.textContent='Resume · '+item.title;
-          btn.title='Choose a model and resume '+item.title;btn.onclick=()=>showResume(item,'Interrupted lecture · '+item.title);tree.append(btn);
+          btn.title='Choose a model and resume '+item.title+(item.pending_stages?.length?' · Pending: '+item.pending_stages.join(', '):'');btn.onclick=()=>showResume(item,(item.status==='pending_quality'?'Incomplete quality stages · ':'Interrupted lecture · ')+item.title);tree.append(btn);
         }
       }
     }

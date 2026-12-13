@@ -104,6 +104,7 @@ class BlockPlan(Record):
     uncertainties: list[str]
 
 class AuditIssue(Record):
+    category: Literal['missing_content','equation','diagram','timestamp','relevance','duplicate','unsupported_claim','formatting','authoring','other'] = 'other'
     severity: Literal['blocking', 'warning']
     description: str
     span: Span | None

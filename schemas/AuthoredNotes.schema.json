@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "AuthoredElement": {
+      "additionalProperties": false,
+      "properties": {
+        "block_id": {
+          "title": "Block Id",
+          "type": "string"
+        },
+        "element_id": {
+          "title": "Element Id",
+          "type": "string"
+        },
+        "body_markdown": {
+          "minLength": 1,
+          "title": "Body Markdown",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block_id",
+        "element_id",
+        "body_markdown"
+      ],
+      "title": "AuthoredElement",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "elements": {
+      "items": {
+        "$ref": "#/$defs/AuthoredElement"
+      },
+      "title": "Elements",
+      "type": "array"
+    }
+  },
+  "required": [
+    "elements"
+  ],
+  "title": "AuthoredNotes",
+  "type": "object"
+}

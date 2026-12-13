@@ -530,7 +530,7 @@ class JobManager:
                          'model':stage.get('producer_model') or stage.get('model')} for name,stage in stages.items()],
             'model_switches': [line.strip() for line in result.get('logs','').splitlines()
                                if line.startswith('Gemini auto-switch:')][-5:],
-            'estimated_total': max(len(stages),3*len(manifest.get('segments',[]))+3)}
+            'estimated_total': max(len(stages),5*len(manifest.get('segments',[]))+3)}
         return result
 
 
@@ -655,11 +655,14 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                             continue
                         manifest=_manifest_status(folder)
                         config=manifest.get("config",{})
-                        if config.get("pipeline_version")!=PIPELINE_VERSION or manifest.get("execution_completed") or manifest.get("status") not in ("failed","running","created"):
+                        pending=[name for name,stage in manifest.get("stages",{}).items() if stage.get("status")=="pending"]
+                        interrupted=not manifest.get("execution_completed") and manifest.get("status") in ("failed","running","created")
+                        if config.get("pipeline_version")!=PIPELINE_VERSION or not (interrupted or pending):
                             continue
                         result["resumable"].append({"run_id":folder.name,"model":config.get("model"),
                             "title":config.get("chapter_id") or config.get("video_id") or folder.name,
-                            "status":manifest.get("status")})
+                            "status":"pending_quality" if pending and not interrupted else manifest.get("status"),
+                            "pending_stages":pending})
                 self._send_json(HTTPStatus.OK,result)
                 return
 

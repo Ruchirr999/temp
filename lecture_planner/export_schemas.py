@@ -5,12 +5,13 @@ from .models import LectureEvidence, NoteBlock, Diagram, BlockPlan, Audit
 from .block_records import BlockRecord, BlockRevision, EditRequest, EditProposal
 from .output import RunResult
 from .input_gate import Accessibility, InputAssessment
+from .academic_quality import CoverageAdditions, AuthoredNotes
 
 def main():
     target = Path(__file__).resolve().parents[1] / "schemas"
     target.mkdir(exist_ok=True)
     for model in (LectureEvidence, NoteBlock, Diagram, BlockPlan, Audit, BlockRecord, BlockRevision,
-                  EditRequest, EditProposal, RunResult, Accessibility, InputAssessment):
+                  EditRequest, EditProposal, RunResult, Accessibility, InputAssessment, CoverageAdditions, AuthoredNotes):
         (target/f"{model.__name__}.schema.json").write_text(json.dumps(model.model_json_schema(), indent=2)+"\n")
 if __name__ == "__main__":
     main()

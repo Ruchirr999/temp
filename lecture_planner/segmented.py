@@ -13,7 +13,10 @@ from .planning import validate_or_repair_plan
 from .validation import normalize_youtube, validate_evidence, validate_plan, normalize_audit, validate_audit, uncovered_topics
 from .prompts import EXTRACT, PLAN, AUDIT
 from .input_gate import Accessibility, InputAssessment, InputRejected, preflight_youtube, require_ready, PROMPT
-from .reconcile import reconcile
+from .reconcile import reconcile, consolidate_neighboring_topics
+from .academic_quality import (CoverageAdditions, AuthoredNotes, coverage_prompt, merge_coverage, ensure_instructional_elements,
+                               author_prompt, repair_authoring, complete_authoring, apply_authoring, authored_subset,
+                               quality_issues, should_recover)
 from .runtime import RunStore, PIPELINE_VERSION, SCHEMA_VERSION, save
 from .output import finalize
 from .relevance import RelevanceReview, review_prompt, validate_review, apply_review
@@ -235,13 +238,13 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
     store.set_status("running", segments=schedule)
     print(f"Run: {run.resolve()}", flush=True)
 
-    def generate(name, schema, prompt, video_range=None, check=None, transform=None):
+    def generate(name, schema, prompt, video_range=None, check=None, transform=None, cache_if=None):
         args = {"prompt": prompt, "model": model, "url": url if video_range else None, "range": video_range}
         def work(client, raw):
             candidate = client.generate(prompt, schema, url if video_range else None,
                                         raw_path=raw, video_range=video_range)
             return transform(candidate, client, raw) if transform else candidate
-        return store.stage(name, schema, args, work, check=check, factory=factory)
+        return store.stage(name, schema, args, work, check=check, factory=factory, cache_if=cache_if)
 
     def extract_plan(prefix, start, end, focus=""):
         length = end-start
@@ -252,12 +255,39 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
                   "If a suspected omission is not present in this sample, say so explicitly; never fabricate recovery evidence.")
         local = generate(prefix+".extract", LectureEvidence, prompt, (start, end),
                          check=lambda e: validate_evidence(e))
-        evidence = locate_segment(local, start, end, duration, prefix)
+        # Independent source review BEFORE planning: return only additional observations.
+        # Keep the first extraction immutable; checkpoint the coverage pass independently.
+        combined=local
+        if not prefix.startswith("fix"):
+            cp = coverage_prompt(local, length, language)
+            def check_additions(additions):merge_coverage(local, additions)
+            def repair_additions(additions, client, raw):
+                try:check_additions(additions);return additions
+                except ValueError as exc:
+                    return client.generate(cp+"\nCorrect the previous additions: "+str(exc)+
+                        "\nUse new IDs and valid source references; do not replace earlier evidence.",
+                        CoverageAdditions,url,raw_path=raw.with_suffix(".repair.json"),video_range=(start,end))
+            additions = generate(prefix+".coverage", CoverageAdditions, cp, (start,end),
+                                 check=check_additions,transform=repair_additions)
+            combined=merge_coverage(local, additions)
+            save(run / f"{prefix}.coverage.json", additions.model_dump(mode="json"))
+        evidence = locate_segment(combined, start, end, duration, prefix)
         save(run / f"{prefix}.evidence.json", evidence.model_dump(mode="json"))
         plan = generate(prefix+".plan", BlockPlan, PLAN+"\nOutput language: "+language+
                         "\nEvidence timestamps are absolute lecture time.\nEVIDENCE:\n"+evidence.model_dump_json(),
                         check=lambda p: validate_plan(evidence, p),
                         transform=lambda p, c, raw: validate_or_repair_plan(evidence, p, c, raw.with_suffix(".repair.json")))
+        plan=ensure_instructional_elements(evidence,plan)
+        save(run / f"{prefix}.outline.json",plan.model_dump(mode="json"))
+        ap=author_prompt(evidence,plan,language)
+        def safe_author_output(candidate):
+            if len(authored_subset(candidate,plan).elements)!=len(candidate.elements):
+                raise ValueError("Author returned invalid or duplicate element references")
+        authored=generate(prefix+".author",AuthoredNotes,ap,check=safe_author_output,
+                          transform=lambda candidate,client,raw:repair_authoring(candidate,plan,client,ap,raw),
+                          cache_if=lambda candidate:complete_authoring(candidate,plan))
+        plan=apply_authoring(plan,authored)
+        validate_plan(evidence,plan)
         save(run / f"{prefix}.plan.json", plan.model_dump(mode="json"))
         return evidence, plan
 
@@ -321,6 +351,8 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
             return extract_plan(f"s{i+1}", start, end, json.dumps(prior or {}))
         groups = parallel_ordered(list(enumerate(schedule)), run_one, workers)
         evidence, plan = merge(groups)
+        plan, consolidation=consolidate_neighboring_topics(evidence,plan)
+        save(run/"consolidation.json",consolidation)
         save(run/"evidence.before-audit.json", evidence.model_dump(mode="json"))
         save(run/"plan.before-audit.json", plan.model_dump(mode="json"))
         initial = parallel_ordered(list(enumerate(schedule)),
@@ -333,19 +365,20 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
                 targets.append((t.span.start_seconds, t.span.end_seconds, f"Declared topic without evidence: {t.title}"))
         for i, audit in enumerate(initial):
             for issue in audit.issues:
-                if issue.severity == "blocking":
+                if should_recover(issue) and issue.category!="authoring":
                     start, end = (issue.span.start_seconds, issue.span.end_seconds) if issue.span else schedule[i]
                     targets.append((start, end, issue.description))
-        used = set()
-        recovery = []
-        for start, end, focus in targets:
-            start, end = max(0, start-15), min(duration, end+15)
-            # Recovery never makes a full-long-video request.
-            end = min(end, start+segment_seconds)
-            window = (round(start,3), round(end,3))
-            if window in used or end <= start:
-                continue
-            used.add(window)
+        recovery_windows={}
+        for start,end,focus in targets:
+            start,end=max(0,start-15),min(duration,end+15)
+            end=min(end,start+segment_seconds)
+            if end>start:
+                window=(round(start,3),round(end,3))
+                recovery_windows.setdefault(window,[]).append(focus)
+        recovery=[]
+        for window,focuses in recovery_windows.items():
+            start,end=window
+            focus="; ".join(dict.fromkeys(focuses))
             prefix = f"fix{len(recovery)+1}"
             if len(recovery) >= max_repairs:
                 break
@@ -358,6 +391,8 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
                 recovery.append({"window": window, "focus": focus, "status": "failed", "error": type(exc).__name__})
         if recovery:
             evidence, plan = merge(groups)
+            plan, consolidation=consolidate_neighboring_topics(evidence,plan)
+            save(run/"consolidation.json",consolidation)
             final = parallel_ordered(list(enumerate(schedule)),
                                      lambda item: audit_window(item[0], *item[1], evidence, plan, initial[item[0]]),
                                      workers)
@@ -374,6 +409,10 @@ def run_segmented(url_input, duration, model=None, language="English", output=Pa
                              check=lambda review: validate_review(review, plan))
         plan, audit, relevance_log = apply_review(evidence, plan, audit, relevance)
         save(run/"relevance.json", relevance_log)
+        issues=quality_issues(evidence,plan)
+        save(run/"academic-quality.json",{"status":"needs_repair" if issues else "structural_gates_passed",
+            "issues":[x.model_dump(mode="json") for x in issues],"scope":"Structural academic quality only; human source verification required."})
+        audit.issues.extend(issues)
         result = finalize(run, config, evidence, plan, audit, store, factory=factory)
         print(f"Saved {len(plan.blocks)} blocks: {result['status']} to {run}", flush=True)
         return 0

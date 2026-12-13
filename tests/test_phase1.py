@@ -92,6 +92,14 @@ class FakeProvider:
                 ev.spans[0].end_seconds = length
                 ev.statement += f" Observed at {video_range[0]}s."
             return e
+        from lecture_planner.academic_quality import CoverageAdditions, AuthoredNotes
+        if schema == CoverageAdditions:
+            return CoverageAdditions(duration_seconds=video_range[1]-video_range[0],topics=[],evidence=[],
+                                     unexamined_or_unclear=[],coverage_assessment="No missing mock evidence.")
+        if schema == AuthoredNotes:
+            data=json.loads(prompt.split("AUTHOR DATA:\n")[-1])
+            return AuthoredNotes(elements=[dict(block_id=b["id"],element_id=el["id"],
+                                       body_markdown="A complete source-grounded explanation.") for b in data["plan"]["blocks"] for el in b["elements"]])
         if schema == BlockPlan:
             e = LectureEvidence.model_validate_json(prompt.split("EVIDENCE:\n")[-1])
             _, p = fixture()

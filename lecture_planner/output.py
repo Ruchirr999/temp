@@ -7,7 +7,7 @@ from .block_records import build_block_records, BlockRecord
 from .runtime import save, SCHEMA_VERSION
 from .validation import validate_plan, validate_audit, normalize_audit, uncovered_topics
 from .math_quality import check_math
-from .diagrams import export_diagrams
+from .diagrams import export_diagrams, VERSION as DIAGRAM_VERSION
 
 class DiagramAssets(Record):
     assets: list[dict]
@@ -59,14 +59,15 @@ def finalize(run, config, evidence, plan, audit, store, factory=None, demo=False
     for b in plan.blocks:
         for el in b.elements:
             if not el.body_markdown or not el.body_markdown.strip():
-                audit.issues.append(AuditIssue(severity="warning", description=f"Missing authored notes in {b.id}/{el.id}",
-                                               span=None, block_ids=[b.id]))
+                description=f"Missing authored notes in {b.id}/{el.id}"
+                if not any(i.description==description for i in audit.issues):
+                    audit.issues.append(AuditIssue(severity="warning", description=description,span=None,block_ids=[b.id]))
     audit.issues.extend(check_math(evidence, plan, run))
     assets = []
     if plan.diagrams:
         assets = store.stage("diagrams", DiagramAssets,
                              {"plan": plan.model_dump(mode="json"), "evidence": evidence.model_dump(mode="json"),
-                              "model": config["model"]},
+                              "model": config["model"], "renderer_version": DIAGRAM_VERSION},
                              lambda c, _: DiagramAssets(assets=export_diagrams(plan, evidence, config["url"], run, c)),
                              factory=factory,
                              cache_if=lambda result: all(a["status"] != "pending_generation" for a in result.assets)).assets
@@ -75,6 +76,7 @@ def finalize(run, config, evidence, plan, audit, store, factory=None, demo=False
             if asset.get("svg") and not (run/"diagrams"/asset["svg"]).exists():
                 asset.update(status="pending_generation", svg=None, scene=None)
                 (run/"checkpoints"/"diagrams.json").unlink(missing_ok=True)
+    # The markdown and formula syntax metrics are diagnostic, not scientific accuracy scores.
     review = bool(audit.issues or evidence.unexamined_or_unclear or plan.uncertainties or
                   plan.excluded_evidence or any(e.uncertainty or not e.spans and e.modality!="imported" for e in evidence.evidence) or
                   any(d.unresolved_details for d in plan.diagrams) or assets)
@@ -86,6 +88,10 @@ def finalize(run, config, evidence, plan, audit, store, factory=None, demo=False
                    blocking_issues=sum(i.severity=="blocking" for i in audit.issues),
                    review_issues=len(audit.issues), missing_timestamps=sum(not e.spans and e.modality!="imported" for e in evidence.evidence),
                    pending_diagrams=sum(a["status"]=="pending_generation" for a in assets),
+                   authored_elements=sum(bool(el.body_markdown and el.body_markdown.strip()) for b in plan.blocks for el in b.elements),
+                   total_elements=sum(len(b.elements) for b in plan.blocks),
+                   formula_elements=sum(bool(el.latex) for b in plan.blocks for el in b.elements),
+                   diagram_count=len(plan.diagrams),
                    coverage_fraction=len(covered)/len(evidence.evidence))
     source=dict(config)
     models=sorted({m for stage in store.manifest["stages"].values() if stage.get("status")=="completed"

@@ -84,3 +84,56 @@ def reconcile(evidence, plan):
         validate_plan(evidence, plan)
         return plan, {b.id: b.id for b in plan.blocks}
     return result, aliases
+
+
+def consolidate_neighboring_topics(evidence, plan):
+    """Group identical topic titles from adjacent source clips without dropping distinct elements.
+
+    Exact reconciliation remains separate. Here we merge block containers, not approximate
+    evidence. A same-title block far away, or a dependency-cycle risk, is left intact.
+    """
+    import re
+    ev={x.id:x for x in evidence.evidence}
+    def title(b):return re.sub(r"[^\w]+"," ",b.title.casefold()).strip()
+    def clips(b):
+        return {int(m.group(1)) for eid in b.evidence_ids if (m:=re.match(r"s(\d+)_",eid))}
+    result=plan.model_copy(deep=True)
+    kept=[];aliases={};groups=[]
+    for block in sorted(result.blocks,key=lambda b:b.order):
+        source=clips(block)
+        match=next((b for b in kept if title(b)==title(block) and
+                    any(abs(i-j)==1 for i in clips(b) for j in source)),None)
+        if match is None:
+            kept.append(block);aliases[block.id]=block.id;continue
+        aliases[block.id]=match.id
+        groups.append({"kept":match.id,"merged":block.id,"reason":"Same topic in neighboring source clips; content retained"})
+        match.topic_ids=list(dict.fromkeys(match.topic_ids+block.topic_ids))
+        match.evidence_ids=list(dict.fromkeys(match.evidence_ids+block.evidence_ids))
+        match.prerequisite_block_ids=list(dict.fromkeys(match.prerequisite_block_ids+block.prerequisite_block_ids))
+        if block.learning_objective!=match.learning_objective:
+            match.learning_objective+=" "+block.learning_objective
+        for el in block.elements:
+            # Only identical, non-diagram elements can be collapsed; unique teaching material remains.
+            sig=el.model_dump(mode="json",exclude={"id","evidence_ids"})
+            previous=next((x for x in match.elements if not el.diagram_id and x.model_dump(mode="json",exclude={"id","evidence_ids"})==sig),None)
+            if previous:
+                previous.evidence_ids=list(dict.fromkeys(previous.evidence_ids+el.evidence_ids))
+            else:
+                ids={x.id for x in match.elements}
+                if el.id in ids:
+                    n=2
+                    while f"{el.id}_{n}" in ids:n+=1
+                    el.id=f"{el.id}_{n}"
+                match.elements.append(el)
+    if not groups:return plan,[]
+    for b in kept:
+        b.prerequisite_block_ids=list(dict.fromkeys(aliases.get(p,p) for p in b.prerequisite_block_ids if aliases.get(p,p)!=b.id))
+    pending=list(kept);ordered=[];done=set()
+    while pending:
+        ready=next((b for b in pending if set(b.prerequisite_block_ids)<=done),None)
+        if ready is None:return plan,[]
+        pending.remove(ready);ready.order=len(ordered)+1;ordered.append(ready);done.add(ready.id)
+    result.blocks=ordered
+    try:validate_plan(evidence,result)
+    except ValueError:return plan,[]
+    return result,groups

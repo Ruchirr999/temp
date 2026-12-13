@@ -25,6 +25,23 @@
     "AuditIssue": {
       "additionalProperties": false,
       "properties": {
+        "category": {
+          "default": "other",
+          "enum": [
+            "missing_content",
+            "equation",
+            "diagram",
+            "timestamp",
+            "relevance",
+            "duplicate",
+            "unsupported_claim",
+            "formatting",
+            "authoring",
+            "other"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
         "severity": {
           "enum": [
             "blocking",

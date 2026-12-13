@@ -713,3 +713,14 @@ def test_assistant_no_silent_fallback(server_ctx, monkeypatch):
     assert 'secret' not in str(reply) and 'answer' not in reply
     status, _, reply = _dispatch(handler, 'POST', '/api/query', {**payload, 'mode':'locate', 'query':'power rule'})
     assert status==200 and reply['matched_block_ids']==['b1']
+
+def test_completed_draft_with_pending_quality_stage_is_resumable(server_ctx):
+    from lecture_planner.runtime import PIPELINE_VERSION
+    handler,runs=server_ctx
+    folder=runs/"legacy-run-1"
+    (folder/"manifest.json").write_text(json.dumps({"config":{"pipeline_version":PIPELINE_VERSION,"model":"gemini-3.5-flash-lite","video_id":"DEMO0000000"},
+        "status":"needs_review","execution_completed":True,"stages":{"s1.extract":{"status":"completed"},"s1.author":{"status":"pending"}}}))
+    status,_,payload=_dispatch(handler,'GET','/api/runs')
+    assert status==200
+    item=next(r for r in payload['resumable'] if r['run_id']=='legacy-run-1')
+    assert item['status']=='pending_quality' and item['pending_stages']==['s1.author']

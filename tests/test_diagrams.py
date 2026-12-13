@@ -60,3 +60,12 @@ def test_wrong_model_diagram_id_is_not_published(tmp_path):
         def generate(self,*a,**kw):return scene().model_copy(update={'diagram_id':'wrong'})
     e,p=fixture();a=export_diagrams(p,e,'',tmp_path,Wrong())[0]
     assert a['status']=='pending_generation' and not list(tmp_path.rglob('*.svg'))
+
+def test_unmapped_spec_elements_are_visible_review_notes(tmp_path):
+    e,p=fixture()
+    original=p.diagrams[0].elements[0].model_copy(update={'id':'unmapped'})
+    p.diagrams[0].elements.append(original)
+    a=export_diagrams(p,e,'',tmp_path,Client())[0]
+    assert a['status']=='generated_needs_review'
+    assert 'unmapped' in a['source_element_mapping']['unmapped']
+    assert any('mapping incomplete' in note for note in a['notes'])
