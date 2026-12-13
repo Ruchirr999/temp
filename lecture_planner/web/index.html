@@ -453,7 +453,7 @@
     .block-body .diagram-box img {width:100%;height:auto;max-height:none;object-fit:contain}
     .block-card:has(.edit-inline.open) {z-index:10}
     .block-body > * {flex-shrink:0}
-    
+
     .sidebar{width:324px;min-width:292px}
     .tree{padding:8px 12px 24px}
     .library-label,.branch,.leaf,.tree button{display:flex;align-items:center;gap:7px}
@@ -488,7 +488,7 @@
     #manage button:hover{background:var(--surface-2)}
     #manage h3{overflow-wrap:anywhere;margin:0 0 12px}
     .tree .trash{margin-top:18px;width:100%;color:var(--muted);font-size:13px}
-    
+
     .collapsed .sidebar,.focus .sidebar,.focus .toolbar,.focus .prompter-wrap{display:none}
     .toolbar{overflow-x:auto}.toolbar-left{flex-shrink:0}
     #boardTools,.card-tools,#format{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -648,7 +648,7 @@
     .empty-state h2 { margin: 0; font-size: 19px; color: var(--text); letter-spacing: -.02em; }
     .empty-state p { max-width: 330px; margin: 0 0 6px; line-height: 1.55; }
     .block-card { border: 1px solid var(--border); border-radius: 13px; box-shadow: var(--shadow); overflow: visible; transition: none; }
-    .block-card.selected { box-shadow: 0 0 0 2px var(--accent),var(--shadow); border-color: var(--accent); }
+    .block-card.selected { box-shadow: 0 0 0 var(--selection-stroke,2px) var(--accent),var(--shadow); border-color: var(--accent); }
     .block-header { background: var(--surface); border-radius: 13px 13px 0 0; padding: 13px 12px 11px; align-items: flex-start; }
     .block-title-row { align-items: flex-start; gap: 8px; }
     .block-title { font-weight: 650; font-size: 14px; line-height: 1.4; letter-spacing: -.012em; }
@@ -784,7 +784,42 @@
     #minimapSVG .mini-stroke{fill:none;stroke:var(--accent);opacity:.65}
     #alignmentX,#alignmentY{position:absolute;z-index:58;pointer-events:none;background:var(--accent);opacity:.85}
     #alignmentX{width:1px;top:0;bottom:0}#alignmentY{height:1px;left:0;right:0}
-    #lassoPath{fill:var(--accent-soft);fill-opacity:.55;stroke:var(--accent);stroke-dasharray:5 4;stroke-width:1.5;pointer-events:none}
+    #marquee{border:1.5px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:3px;z-index:57}
+    .canvas-wrap.connecting,.canvas-wrap.connecting .block-card{cursor:crosshair}
+    .canvas-wrap.connecting .block-card:hover{outline:2px solid var(--accent);outline-offset:2px}
+    .block-card.connect-source{outline:3px solid var(--accent);outline-offset:3px}
+    #arrowTool[aria-pressed=true],#connectSelection[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+    /* Native controls preserve keyboard, accessibility and mobile picker behavior. */
+    select:not([multiple]):not([size]),input[list]{
+      appearance:none;min-height:36px;max-width:100%;border:1px solid var(--border);border-radius:9px;
+      padding:8px 32px 8px 11px;color:var(--text);background-color:var(--surface);
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23888e89' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat:no-repeat;background-position:right 9px center;cursor:pointer;transition:border-color .15s,box-shadow .15s;
+    }
+    select:not([multiple]):hover,input[list]:hover{border-color:var(--accent)}
+    select:focus-visible,input[list]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    select option{background:var(--surface);color:var(--text)}
+    @supports (appearance:base-select){
+      select:not([multiple]):not([size]),select:not([multiple]):not([size])::picker(select){appearance:base-select}
+      select:not([multiple]):not([size]){background-image:none;padding-right:12px;gap:12px;align-items:center}
+      select::picker(select){border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);padding:5px;box-shadow:0 12px 32px #0002;max-height:320px;margin-top:5px}
+      select::picker-icon{color:var(--muted)}
+      select option{padding:10px 12px;border-radius:7px;min-height:36px;gap:10px}
+      select option:hover,select option:focus-visible{background:var(--surface-2)}
+      select option:checked{background:var(--accent-soft);color:var(--accent);font-weight:600}
+    }
+    .assistant-model-row{display:flex;align-items:center;gap:8px;padding:8px 0;color:var(--muted);font-size:11px}
+    .assistant-model-row select{flex:1;min-width:0;font-size:11px}
+    .assistant-error{border:1px solid var(--border);background:var(--surface-2);border-radius:9px;padding:10px}
+    .assistant-error p{margin:0 0 8px}
+    .assistant-source-label{font-size:11px;color:var(--muted);margin-bottom:8px}
+    #queryMode{max-width:none;width:auto;flex:0 0 auto}
+    #runModel,#penTools select,.settings-row select,.resume-model-label select,.prompter-bar select{padding-right:32px}
+    @supports (appearance:base-select){#runModel,#penTools select,.settings-row select,.resume-model-label select,.prompter-bar select{padding-right:12px}}
+    input[list]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
+    input[list]{background-image:none}
+
+
     .canvas-wrap.move-selection{cursor:move}
     .block-body{font-size:var(--note-font-size);line-height:var(--note-line-height);font-family:var(--note-font)}
     .block-body .objective,.block-body .element-obj{font-size:inherit}
@@ -872,7 +907,7 @@
       <div class="settings-row"><label for="miniChoice">Show minimap</label><input type="checkbox" id="miniChoice" checked></div>
       <div class="settings-row"><label for="notifyChoice">Lecture ready notifications</label><input type="checkbox" id="notifyChoice"></div>
       <div class="settings-row"><label for="defaultModelChoice">Default Gemini model</label><select id="defaultModelChoice"><option>Loading models…</option></select></div>
-      <div class="settings-row"><label for="languageChoice">Lecture language</label><select id="languageChoice"><option>English</option><option>Hindi</option><option>Spanish</option><option>French</option><option>German</option></select></div><div class="settings-row"><label for="workersChoice">Parallel stages</label><select id="workersChoice"><option value="1">1 (quota friendly)</option><option value="2">2</option><option value="3">3</option></select></div><p>Keyboard shortcuts: Space to pan, P for pen, E for eraser, V for select, L for lasso, F to fit all, ⌘/Ctrl+Z to undo.</p>
+      <div class="settings-row"><label for="languageChoice">Lecture language</label><select id="languageChoice"><option>English</option><option>Hindi</option><option>Spanish</option><option>French</option><option>German</option></select></div><div class="settings-row"><label for="workersChoice">Parallel stages</label><select id="workersChoice"><option value="1">1 (quota friendly)</option><option value="2">2</option><option value="3">3</option></select></div><p>Keyboard shortcuts: Space to pan, P for pen, E for eraser, V for select, A for arrow, Esc to clear, F to fit all, ⌘/Ctrl+Z to undo.</p>
     </section>
     <div class="dialog-footer"><button class="btn btn-primary" id="settingsDone">Done</button></div>
   </dialog>
@@ -965,7 +1000,7 @@
       </div>
       <div class="tool-group">
         <button class="btn btn-primary" id="newNote" data-icon="note">Note</button><button class="btn btn-icon" id="newTextBox" data-icon="text" aria-label="Add text box" title="Add text box"></button>
-        <button id="draw" class="btn" data-icon="pen" aria-pressed="false">Draw</button>
+        <button id="draw" class="btn" data-icon="pen" aria-pressed="false">Draw</button><button class="btn" id="arrowTool" data-icon="arrow" title="Drag to draw an arrow (A)" aria-pressed="false">Arrow</button>
       </div>
       <div class="tool-group">
         <button class="btn btn-icon" id="undoBoard" data-icon="undo" title="Undo (⌘Z)" aria-label="Undo"></button>
@@ -975,8 +1010,8 @@
         <button class="btn" id="areaModeBtn" data-icon="select" title="Drag to select notes and handwriting" aria-pressed="false">Select area</button>
         <span class="pill" id="selectionPill">0 selected</span>
         <button class="btn btn-icon" id="clearSelectionBtn" disabled data-icon="close" title="Clear selection" aria-label="Clear selection"></button>
-        <button class="btn btn-icon" id="lassoMode" data-icon="lasso" aria-label="Lasso selection" title="Lasso selection" aria-pressed="false"></button>
-        <button class="btn btn-icon" id="connectSelection" hidden data-icon="link" title="Connect two selected notes" aria-label="Connect selected notes"></button><button class="btn btn-icon" id="moveSelection" data-icon="move" aria-label="Move selection" title="Move selected notes and strokes" aria-pressed="false" hidden></button>
+
+        <button class="btn btn-icon" id="connectSelection" data-icon="link" title="Connect two notes with an arrow" aria-label="Connect two notes" aria-pressed="false"></button><button class="btn btn-icon" id="moveSelection" data-icon="move" aria-label="Move selection" title="Move selected notes and strokes" aria-pressed="false" hidden></button>
         <button class="btn btn-icon" id="deleteSelectedInk" hidden data-icon="bin" title="Delete selected drawing strokes" aria-label="Delete selected drawing strokes"></button>
         <button class="btn btn-icon" id="autoArrangeBtn" data-icon="grid" title="Arrange blocks in a two-column grid" aria-label="Arrange blocks in a two-column grid"></button>
       </div>
@@ -1033,10 +1068,9 @@
     <div class="canvas-wrap" id="canvasWrap">
       <div class="empty-state" id="emptyState"><span class="brand-mark" data-icon="notebook"></span><h2>Your next study session</h2><p>Open a lecture from your library, or create a whiteboard from a new source.</p><button class="btn btn-primary" id="emptyNew" data-icon="plus">New lecture</button></div>
       <div id="canvasPanSurface" aria-hidden="true"></div>
-      <div class="canvas-stage" id="canvasStage">
-        <div class="marquee" id="marquee"></div>
-      </div>
-      <svg id="ink" aria-label="Drawing layer" preserveAspectRatio="none"><g id="connectorWorld"></g><g id="inkWorld"></g><polygon id="lassoPath" hidden></polygon></svg><div id="eraserCursor" hidden></div>
+      <div class="canvas-stage" id="canvasStage"></div>
+      <div class="marquee" id="marquee"></div>
+      <svg id="ink" aria-label="Drawing layer" preserveAspectRatio="none"><g id="connectorWorld"></g><g id="inkWorld"></g></svg><div id="eraserCursor" hidden></div>
       <div id="alignmentX" hidden></div><div id="alignmentY" hidden></div>
       <div id="minimap" hidden><header><span>Canvas overview</span><button class="btn btn-icon" id="miniFit" title="Fit all" aria-label="Fit all content" data-icon="focus" style="min-height:20px;width:22px;padding:2px"></button></header><svg id="minimapSVG" viewBox="0 0 160 86" preserveAspectRatio="none" aria-label="Navigate board overview"></svg></div>
       <div id="canvasHint" aria-hidden="true">Drag canvas · Pinch to zoom · Space to pan</div>
@@ -1053,6 +1087,7 @@
         <div id="answerText" style="white-space:pre-wrap;"></div>
         <div class="answer-chips" id="answerChips"></div>
       </div>
+      <div class="assistant-model-row"><label for="assistantModel">Model</label><select id="assistantModel" aria-label="Assistant Gemini model"><option>Loading models…</option></select></div>
       <div class="assistant-suggestions"><button class="btn btn-outline" data-suggest="Summarize this lecture.">Summarize</button><button class="btn btn-outline" data-suggest="Quiz me on the key concepts.">Quiz me</button><button class="btn btn-outline" data-suggest="Explain the selected concepts simply.">Explain selection</button></div>
       <form class="prompter-bar" id="prompterForm">
         <select id="queryMode" aria-label="Question scope">
@@ -1095,9 +1130,10 @@
       external:'M13 4h7v7m0-7-9 9M10 5H4v15h15v-6',send:'M12 20V4M5 11l7-7 7 7',
       copy:'M8 8h12v12H8zM4 16V4h12',bin:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
       check:'m5 12 4 4L19 6',edit:'m4 17 13-13 3 3L7 20H4zm11-11 3 3',
-      image:'M3 4h18v16H3zM7 9a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm-4 8 5-5 4 4 4-5 5 6',attach:'M9 15l7-7a3 3 0 0 1 4 4L10 22a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-9 9',sparkle:'M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4zM20 2v4m-2-2h4',text:'M4 5h16M12 5v15m-4 0h8M4 5v3m16-3v3',link:'M9 15l6-6M8 17l-2 2a4 4 0 0 1-6-6l4-4m12-2 2-2a4 4 0 0 1 6 6l-4 4',lasso:'M12 4c-6 0-10 4-9 8 1 5 8 8 14 5 5-2 5-7 2-10-2-2-5-3-7-3ZM10 18c1 3-2 4-4 2',move:'M12 3v18M3 12h18m-12-6 3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3',shape:'M4 4h9v9H4zm12 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8',marker:'M4 15 15 4l5 5L9 20H4zM12 7l5 5M4 20h5',eraser:'M3 15l10-11 8 7-9 10H8zM9 9l8 7M12 21h9',home:'M3 10 12 3l9 7M5 9v12h14V9M10 21v-7h4v7',logout:'M10 4H4v16h6M9 12h12m-4-4 4 4-4 4',more:'M5 12h.1m6.9 0h.1m6.9 0h.1'
+      image:'M3 4h18v16H3zM7 9a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm-4 8 5-5 4 4 4-5 5 6',attach:'M9 15l7-7a3 3 0 0 1 4 4L10 22a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-9 9',sparkle:'M12 3l2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4zM20 2v4m-2-2h4',text:'M4 5h16M12 5v15m-4 0h8M4 5v3m16-3v3',link:'M9 15l6-6M8 17l-2 2a4 4 0 0 1-6-6l4-4m12-2 2-2a4 4 0 0 1 6 6l-4 4',move:'M12 3v18M3 12h18m-12-6 3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3',shape:'M4 4h9v9H4zm12 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8',marker:'M4 15 15 4l5 5L9 20H4zM12 7l5 5M4 20h5',eraser:'M3 15l10-11 8 7-9 10H8zM9 9l8 7M12 21h9',home:'M3 10 12 3l9 7M5 9v12h14V9M10 21v-7h4v7',logout:'M10 4H4v16h6M9 12h12m-4-4 4 4-4 4',more:'M5 12h.1m6.9 0h.1m6.9 0h.1'
     };
     // The settings gear is a compact six-spoke symbol within the icon viewport.
+    uiPaths.arrow='M4 20 20 4M10 4h10v10';
     uiPaths.settings='M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM10 2h4l.6 3 2.1 1.2 2.9-1 2 3.5-2.2 2v2.6l2.2 2-2 3.5-2.9-1-2.1 1.2-.6 3h-4l-.6-3-2.1-1.2-2.9 1-2-3.5 2.2-2v-2.6l-2.2-2 2-3.5 2.9 1L9.4 5z';
     const uiIcon = key => '<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+uiPaths[key]+'"/></svg>';
     function setIconLabel(el,key,label=''){
@@ -1140,7 +1176,7 @@
     updateAppearance();
     for(const [id,key] of [['accentChoice','accent'],['fontChoice','font'],['fontSizeChoice','fontSize'],['spacingChoice','spacing'],['languageChoice','language'],['workersChoice','workers']])$(id).onchange=()=>{prefs[key]=$(id).value;saveAppearance()};
     for(const [id,key] of [['motionChoice','motion'],['contrastChoice','contrast'],['miniChoice','minimap'],['notifyChoice','notify']])$(id).onchange=()=>{prefs[key]=$(id).checked;saveAppearance();if(key==='notify'&&prefs.notify&&window.Notification&&Notification.permission==='default')Notification.requestPermission().catch(()=>{})};
-    $('defaultModelChoice').onchange=()=>{prefs.defaultModel=$('defaultModelChoice').value;saveAppearance();$('runModel').value=prefs.defaultModel};
+    $('defaultModelChoice').onchange=()=>{prefs.defaultModel=$('defaultModelChoice').value;saveAppearance();$('runModel').value=prefs.defaultModel;$('assistantModel').value=prefs.defaultModel};
     $('settingsOpen').onclick=()=>$('settingsDialog').showModal();
     $('accountOpen').onclick=()=>$('accountDialog').showModal();
     for(const type of ['settings','account']){
@@ -1226,7 +1262,7 @@
       return cameraMath.worldAt(camera,localPoint(clientX,clientY));
     }
     function setCamera(next){
-      camera=next; state.zoom=camera.zoom;
+      camera=next; state.zoom=camera.zoom;canvasStage.style.setProperty("--selection-stroke",2/camera.zoom+"px");
       const size=viewport();ink.setAttribute('viewBox','0 0 '+Math.max(1,size.width)+' '+Math.max(1,size.height));
       canvasStage.style.transform='translate('+camera.x+'px,'+camera.y+'px) scale('+camera.zoom+')';
       const transform='translate('+camera.x+' '+camera.y+') scale('+camera.zoom+')';inkWorld.setAttribute('transform',transform);connectorWorld.setAttribute('transform',transform);
@@ -1291,7 +1327,7 @@
           const dx=toward.x-center.x,dy=toward.y-center.y,scale=Math.min(dx?box.width/2/Math.abs(dx):Infinity,dy?box.height/2/Math.abs(dy):Infinity);
           return Number.isFinite(scale)?[center.x+dx*scale,center.y+dy*scale]:[center.x,center.y];
         };
-        const points=cameraMath.shapePoints('arrow',edge(a,c,d),edge(b,d,c));
+        const points=cameraMath.shapePoints('arrow',edge(a,c,d),edge(b,d,c),state.zoom);
         const line=document.createElementNS('http://www.w3.org/2000/svg','polyline');line.setAttribute('points',points.join(' '));
         line.setAttribute('fill','none');line.setAttribute('stroke','var(--accent)');line.setAttribute('stroke-width',2/state.zoom);line.setAttribute('stroke-linejoin','round');line.setAttribute('opacity','.8');connectorWorld.append(line);
       }
@@ -1374,7 +1410,7 @@
     window.addEventListener('blur',()=>{panPointers.clear();canvasWrap.classList.remove('panning')});
 
     const strokeList=()=>state.currentData?.board?.ink||[];
-    let stroke=null, erasing=null, activeInkTool='pen', paletteOpen=false, toolMode='pan';
+    let stroke=null, erasing=null, activeInkTool='pen', paletteOpen=false, toolMode='pan', connectFrom=null;
     const toolSizes={pen:3,marker:3,erase:14,shape:3};
     const toolOpacity={pen:100,marker:32,shape:100};
     function drawStroke(data,halo=false){
@@ -1405,16 +1441,29 @@
       }
     }
     function setMode(mode){
-      toolMode=mode;state.areaMode=['select','lasso','move'].includes(mode);
+      if(toolMode!==mode){
+        cancelSelectionGesture();
+        if(stroke)finishInk({pointerId:stroke.pointer},false);
+        if(erasing)finishInk({pointerId:erasing.pointer},false);
+        if(mode!=='connect')connectFrom=null;
+      }
+      toolMode=mode;state.areaMode=['select','move','connect'].includes(mode);
+      paletteOpen=mode==='draw';
       ink.classList.toggle('drawing',mode==='draw');
       ink.classList.toggle('eraser-mode',mode==='draw'&&activeInkTool==='erase');
       $('penTools').hidden=!paletteOpen;
       $('draw').setAttribute('aria-pressed',String(mode==='draw'));
+      $('arrowTool').setAttribute('aria-pressed',String(mode==='draw'&&activeInkTool==='shape'&&$('shapeChoice').value==='arrow'));
       $('areaModeBtn').setAttribute('aria-pressed',String(mode==='select'));
-      canvasWrap.classList.toggle('selecting',mode==='select'||mode==='lasso');
-      canvasWrap.classList.toggle('move-selection',mode==='move');$('lassoMode').setAttribute('aria-pressed',String(mode==='lasso'));$('moveSelection').setAttribute('aria-pressed',String(mode==='move'));
+      canvasWrap.classList.toggle('selecting',mode==='select');
+      canvasWrap.classList.toggle('move-selection',mode==='move');
+      canvasWrap.classList.toggle('connecting',mode==='connect');
+      $('connectSelection').setAttribute('aria-pressed',String(mode==='connect'));
+      $('moveSelection').setAttribute('aria-pressed',String(mode==='move'));
       $('eraserCursor').hidden=true;
+      for(const card of canvasStage.querySelectorAll('.block-card'))card.classList.toggle('connect-source',card.dataset.blockId===connectFrom);
       for(const btn of document.querySelectorAll('[data-ink-tool]'))btn.setAttribute('aria-pressed',String(mode==='draw'&&btn.dataset.inkTool===activeInkTool));
+      $('canvasHint').textContent=mode==='select'?'Drag a rectangle · Shift to toggle · Click blank space or Esc to clear':mode==='connect'?(connectFrom?'Click the destination note · Esc to cancel':'Click the source note, then destination'):'Drag canvas · Pinch to zoom · Space to pan';
     }
     function setInkTool(tool){
       activeInkTool=tool;paletteOpen=true;
@@ -1443,6 +1492,12 @@
     $('inkOpacity').oninput=()=>toolOpacity[activeInkTool]=Number($('inkOpacity').value);
     $('inkSize').oninput=()=>{toolSizes[activeInkTool]=Number($('inkSize').value);$('inkSizeLabel').textContent=$('inkSize').value+' px'};
     for(const btn of document.querySelectorAll('[data-ink-tool]'))btn.onclick=()=>setInkTool(btn.dataset.inkTool);
+    function chooseArrow(){
+      $('shapeChoice').value='arrow';setInkTool('shape');
+      toast('Drag from the start to the arrow tip.');
+    }
+    $('arrowTool').onclick=()=>{if($('arrowTool').getAttribute('aria-pressed')==='true')setMode('pan');else chooseArrow()};
+    $('shapeChoice').onchange=()=>setMode('draw');
     $('draw').onclick=()=>{
       if(toolMode==='draw'){paletteOpen=false;setMode('pan')}else setInkTool(activeInkTool);
     };
@@ -1514,7 +1569,7 @@
       if(erasing?.pointer===e.pointerId){for(const m of samples.length?samples:[e])eraseSweep(sample(m));return}
       if(stroke?.pointer!==e.pointerId)return;
       const {data,line}=stroke;
-      if(stroke.shape){data.points=cameraMath.shapePoints(stroke.shape,stroke.start,sample(e));line.setAttribute('points',data.points.join(' '));return}
+      if(stroke.shape){data.points=cameraMath.shapePoints(stroke.shape,stroke.start,sample(e),state.zoom);line.setAttribute('points',data.points.join(' '));return}
       for(const m of samples.length?samples:[e]){
         if(data.points.length>=5999)break;
         data.points.push(sample(m));
@@ -1536,14 +1591,14 @@
       }
       if(stroke?.pointer!==e.pointerId)return;
       const done=stroke;stroke=null;
-      if(commit&&done.run===state.currentRunId){
+      if(commit&&done.run===state.currentRunId&&(!done.shape||Math.hypot((done.end||done.start)[0]-done.start[0],(done.end||done.start)[1]-done.start[1])*state.zoom>=4)){
         const board=state.currentData.board??={};(board.ink??=[]).push(done.data);
         saveBoard('ink',{stroke:done.data},false);queueMinimap();
       }else done.line.remove();
     }
     ink.onpointerup=e=>{
       if(erasing?.pointer===e.pointerId)eraseSweep(sample(e));
-      if(stroke?.pointer===e.pointerId&&stroke.data.points.length<6000){if(stroke.shape)stroke.data.points=cameraMath.shapePoints(stroke.shape,stroke.start,sample(e));else stroke.data.points.push(sample(e));stroke.line.setAttribute('points',stroke.data.points.join(' '))}
+      if(stroke?.pointer===e.pointerId&&stroke.data.points.length<6000){if(stroke.shape){stroke.end=sample(e);stroke.data.points=cameraMath.shapePoints(stroke.shape,stroke.start,stroke.end,state.zoom)}else stroke.data.points.push(sample(e));stroke.line.setAttribute('points',stroke.data.points.join(' '))}
       finishInk(e,true);
     };
     ink.onpointercancel=e=>finishInk(e,false);
@@ -1551,17 +1606,19 @@
     ink.onpointerleave=()=>{$('eraserCursor').hidden=true};
     const inkTouches=new Map();
     canvasWrap.addEventListener('pointerdown',e=>{
-      if(e.pointerType!=='touch'||toolMode!=='draw')return;
+      if(e.pointerType!=='touch'||(toolMode!=='draw'&&!state.areaMode))return;
       inkTouches.set(e.pointerId,localPoint(e.clientX,e.clientY));
       if(inkTouches.size!==2)return;
       e.preventDefault();e.stopPropagation();
       if(stroke)finishInk({pointerId:stroke.pointer},false);
       if(erasing)finishInk({pointerId:erasing.pointer},false);
+      cancelSelectionGesture();
       for(const [id,point] of inkTouches){panPointers.set(id,point);try{canvasWrap.setPointerCapture(id)}catch{}}
       canvasWrap.classList.add('panning');
     },true);
     canvasWrap.addEventListener('pointermove',e=>{if(inkTouches.has(e.pointerId))inkTouches.set(e.pointerId,localPoint(e.clientX,e.clientY))},true);
     for(const type of ['pointerup','pointercancel'])canvasWrap.addEventListener(type,e=>inkTouches.delete(e.pointerId),true);
+    window.addEventListener('blur',()=>inkTouches.clear());
 
 
     let pending=Promise.resolve(),boardRefreshPending=0;
@@ -1747,9 +1804,9 @@
     $('undoBoard').onclick=()=>saveBoard('undo');
     $('redoBoard').onclick=()=>saveBoard('redo');
     document.addEventListener('keydown',e=>{
-      if(e.key==='Escape'){document.body.classList.remove('focus');syncWorkspaceControls()}
+      if(e.key==='Escape'&&!e.target.closest('dialog')){if(toolMode!=='pan'||state.selectedIds.size||state.selectedInk.size){clearSelection();setMode('pan');return}document.body.classList.remove('focus');syncWorkspaceControls()}
       if(e.target.closest('textarea,input,select,dialog,[contenteditable]'))return;
-      if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.repeat){const k=e.key.toLowerCase();if(k==='p')setInkTool('pen');if(k==='e')setInkTool('erase');if(k==='v')setMode('select');if(k==='l')setMode('lasso');if(k==='f')fitAll();}
+      if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.repeat){const k=e.key.toLowerCase();if(k==='p')setInkTool('pen');if(k==='e')setInkTool('erase');if(k==='v')setMode('select');if(k==='a')chooseArrow();if(k==='f')fitAll();}
       if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){
         e.preventDefault();saveBoard(e.shiftKey?'redo':'undo');
       }
@@ -1776,7 +1833,8 @@
       action('Reading view',()=>readCard(card,b),'focus');
       action(style.collapsed?'Expand block':'Collapse block',()=>saveBoard('style',{id:b.id,collapsed:!style.collapsed}),'down');
       action('Duplicate',()=>saveBoard('copy',{id:b.id,bounds:{...bounds,x:bounds.x+42,y:bounds.y+42}}),'copy');
-      action('Select block',()=>{state.selectedIds.add(b.id);updateSelectionUI()},'check');
+      action(state.selectedIds.has(b.id)?'Deselect block':'Select block',()=>{toggleMember(state.selectedIds,b.id);updateSelectionUI()},'check');
+      action('Connect to another note',()=>startConnect(b.id),'link');
       if(state.currentData?.board?.connectors?.some(c=>[c.from,c.to].includes(b.id)))action('Remove connections',()=>saveBoard('unlink',{id:b.id}),'link');
       action('Delete block',()=>{saveBoard('delete',{id:b.id});toast('Block removed. Undo to restore it.')},'bin');
       const colors=document.createElement('div');colors.className='context-tones';menu.append(colors);
@@ -2074,16 +2132,16 @@
       const total=state.selectedIds.size+state.selectedInk.size;
       $('clearSelectionBtn').disabled=!total;
       $('selectionPill').textContent=state.selectedInk.size?`${state.selectedIds.size} notes · ${state.selectedInk.size} strokes`:`${total} selected`;
-      $('deleteSelectedInk').hidden=!state.selectedInk.size;$('moveSelection').hidden=!total;$('connectSelection').hidden=state.selectedIds.size!==2;if(!total&&toolMode==='move')setMode('pan');
+      $('deleteSelectedInk').hidden=!state.selectedInk.size;$('moveSelection').hidden=!total;if(!total&&toolMode==='move')setMode('pan');
       refreshInkSelection();
       document.querySelectorAll('.block-card').forEach((card) => {
         const selected=state.selectedIds.has(card.dataset.blockId);
-        card.classList.toggle('selected',selected);card.querySelector('.select-btn')?.setAttribute('aria-pressed',String(selected));
+        card.classList.toggle('selected',selected);const btn=card.querySelector('.select-btn');if(btn){btn.setAttribute('aria-pressed',String(selected));btn.title=selected?'Deselect block':'Select block';btn.setAttribute('aria-label',btn.title)}
       });
     }
 
     function renderCanvas() {
-      redraw();
+      cancelSelectionGesture();redraw();
       const stage = $('canvasStage');
       const data = state.currentData;
       stage.querySelectorAll('.block-card').forEach((n) => n.remove());
@@ -2353,85 +2411,111 @@
       queueMinimap();
     }
 
-    // Marquee selects in world coordinates, independent of the camera transform.
+    // Rectangle lives in screen space; hit testing uses the same world transform as ink.
     const marquee=$('marquee');
     let selectionDrag=null,groupDrag=null;
+    function toggleMember(set,id){if(set.has(id))set.delete(id);else set.add(id)}
+    function clearSelection(){state.selectedIds.clear();state.selectedInk.clear();updateSelectionUI()}
+    function cancelSelectionGesture(){
+      if(selectionDrag){const id=selectionDrag.id;selectionDrag=null;marquee.style.display='none';if(canvasWrap.hasPointerCapture(id))canvasWrap.releasePointerCapture(id)}
+      if(groupDrag){const g=groupDrag;groupDrag=null;for(const {card,b} of g.cards){card.style.left=b.x+'px';card.style.top=b.y+'px'}g.lines.forEach(l=>l.removeAttribute('transform'));if(canvasWrap.hasPointerCapture(g.id))canvasWrap.releasePointerCapture(g.id);queueMinimap()}
+    }
+    function startConnect(id=null){
+      connectFrom=id;setMode('connect');toast(id?'Click the destination note.':'Click the source note, then the destination.');
+    }
+    function connectCard(card){
+      if(!card){connectFrom=null;setMode('connect');return}
+      const id=card.dataset.blockId;
+      if(!connectFrom){startConnect(id);return}
+      if(id===connectFrom){connectFrom=null;setMode('connect');return}
+      const from=connectFrom;connectFrom=null;setMode('pan');
+      saveBoard('link',{from,to:id}).then(ok=>{if(ok)toast('Notes connected')});
+    }
+    function displayMarquee(a,b){
+      Object.assign(marquee.style,{left:Math.min(a.x,b.x)+'px',top:Math.min(a.y,b.y)+'px',
+        width:Math.abs(b.x-a.x)+'px',height:Math.abs(b.y-a.y)+'px',display:'block'});
+    }
     canvasWrap.addEventListener('pointerdown',e=>{
-      if(e.button!==0||spaceDown||!state.areaMode||e.target.closest('button,a,input,textarea,select,.empty-state,#minimap'))return;
-      e.preventDefault();e.stopPropagation();canvasWrap.setPointerCapture(e.pointerId);
-      const start=worldPoint(e.clientX,e.clientY);
+      if(e.button!==0||!e.isPrimary||spaceDown||!state.areaMode||boardRefreshPending||e.target.closest('button,a,input,textarea,select,.empty-state,#minimap'))return;
+      e.preventDefault();e.stopPropagation();
+      if(toolMode==='connect'){connectCard(e.target.closest('.block-card'));return}
+      const start=worldPoint(e.clientX,e.clientY),screen=localPoint(e.clientX,e.clientY);
+      canvasWrap.setPointerCapture(e.pointerId);
       if(toolMode==='move'){
         if(!state.selectedIds.size&&!state.selectedInk.size)return;
         const cards=Array.from(canvasStage.querySelectorAll('.block-card')).filter(c=>state.selectedIds.has(c.dataset.blockId)).map(card=>({card,b:cardBounds(card)}));
         const lines=Array.from(inkWorld.querySelectorAll('[data-stroke],[data-halo]')).filter(l=>state.selectedInk.has(l.dataset.stroke||l.dataset.halo));
         groupDrag={id:e.pointerId,start,cards,lines,dx:0,dy:0};return;
       }
-      selectionDrag={id:e.pointerId,start,lasso:toolMode==='lasso',points:[[start.x,start.y]]};
-      if(selectionDrag.lasso){$('lassoPath').removeAttribute('hidden');return}
-      const {x,y}=selectionDrag.start;
-      Object.assign(marquee.style,{left:x+'px',top:y+'px',width:'0px',height:'0px',display:'block'});
+      selectionDrag={id:e.pointerId,start,screen,shift:e.shiftKey,card:e.target.closest('.block-card')};
+      displayMarquee(screen,screen);
     },true);
     canvasWrap.addEventListener('pointermove',e=>{
       if(groupDrag?.id===e.pointerId){
         const end=worldPoint(e.clientX,e.clientY);groupDrag.dx=end.x-groupDrag.start.x;groupDrag.dy=end.y-groupDrag.start.y;
         for(const {card,b} of groupDrag.cards){card.style.left=b.x+groupDrag.dx+'px';card.style.top=b.y+groupDrag.dy+'px'}
-        for(const line of groupDrag.lines)line.setAttribute('transform','translate('+groupDrag.dx+' '+groupDrag.dy+')');queueMinimap();
-        return;
+        for(const line of groupDrag.lines)line.setAttribute('transform','translate('+groupDrag.dx+' '+groupDrag.dy+')');queueMinimap();return;
       }
-      if(selectionDrag?.id!==e.pointerId)return;
-      const start=selectionDrag.start,end=worldPoint(e.clientX,e.clientY);
-      if(selectionDrag.lasso){
-        if(selectionDrag.points.length<1500)selectionDrag.points.push([end.x,end.y]);
-        $('lassoPath').setAttribute('points',selectionDrag.points.map(([x,y])=>{const p=cameraMath.screenAt(camera,{x,y});return [p.x,p.y]}).join(' '));return;
-      }
-      Object.assign(marquee.style,{left:Math.min(start.x,end.x)+'px',top:Math.min(start.y,end.y)+'px',
-        width:Math.abs(end.x-start.x)+'px',height:Math.abs(end.y-start.y)+'px'});
+      if(selectionDrag?.id===e.pointerId)displayMarquee(selectionDrag.screen,localPoint(e.clientX,e.clientY));
     });
     function finishSelection(e,commit){
       if(groupDrag?.id===e.pointerId){
         const g=groupDrag;groupDrag=null;
-        if(commit&&Math.hypot(g.dx,g.dy)*state.zoom>1){
+        if(commit&&Math.hypot(g.dx,g.dy)*state.zoom>3){
           saveBoard('move_selection',{dx:g.dx,dy:g.dy,block_ids:[...state.selectedIds],stroke_ids:[...state.selectedInk]});
         }else{
           for(const {card,b} of g.cards){card.style.left=b.x+'px';card.style.top=b.y+'px'}
-          g.lines.forEach(l=>l.removeAttribute('transform'));
+          g.lines.forEach(l=>l.removeAttribute('transform'));queueMinimap();
+          if(commit)clearSelection();
         }
         return;
       }
       if(selectionDrag?.id!==e.pointerId)return;
-      const d=selectionDrag;selectionDrag=null;
-      $('lassoPath').setAttribute('hidden','');
-      if(d.lasso){
-        if(commit&&d.points.length>2){
-          canvasStage.querySelectorAll('.block-card').forEach(c=>{if(cameraMath.rectIntersectsPolygon(cardBounds(c),d.points))state.selectedIds.add(c.dataset.blockId)});
-          for(const s of strokeList())if(cameraMath.strokeIntersectsPolygon(s,d.points))state.selectedInk.add(s.id);
-          updateSelectionUI();
+      const d=selectionDrag;selectionDrag=null;marquee.style.display='none';
+      if(!commit)return;
+      const screen=localPoint(e.clientX,e.clientY);
+      const end=worldPoint(e.clientX,e.clientY);
+      const click=Math.hypot(screen.x-d.screen.x,screen.y-d.screen.y)<5;
+      const hitNotes=new Set(),hitInk=new Set();
+      if(click){
+        if(d.card)hitNotes.add(d.card.dataset.blockId);
+        else{
+          const pos=[end.x,end.y];
+          const hit=[...strokeList()].reverse().find(s=>cameraMath.strokeHitsSweep(s,pos,pos,5/state.zoom));
+          if(hit)hitInk.add(hit.id);
         }
-        return;
+        // Clicking a selected object toggles it off. Clicking anywhere empty clears.
+        const already=(hitNotes.size&&state.selectedIds.has([...hitNotes][0]))||(hitInk.size&&state.selectedInk.has([...hitInk][0]));
+        if(!d.shift&&!already){state.selectedIds.clear();state.selectedInk.clear()}
+        if(!hitNotes.size&&!hitInk.size&&!d.shift){state.selectedIds.clear();state.selectedInk.clear()}
+        else{for(const id of hitNotes)toggleMember(state.selectedIds,id);for(const id of hitInk)toggleMember(state.selectedInk,id)}
+      }else{
+        const rect=cameraMath.selectionRect(d.start,end,3/state.zoom);
+        for(const card of canvasStage.querySelectorAll('.block-card')){
+          const b=cardBounds(card);
+          if(b.x<rect.x+rect.width&&b.x+b.width>rect.x&&b.y<rect.y+rect.height&&b.y+b.height>rect.y)hitNotes.add(card.dataset.blockId);
+        }
+        for(const s of strokeList())if(cameraMath.strokeIntersectsRect(s,rect))hitInk.add(s.id);
+        if(!d.shift){state.selectedIds.clear();state.selectedInk.clear()}
+        for(const id of hitNotes)toggleMember(state.selectedIds,id);
+        for(const id of hitInk)toggleMember(state.selectedInk,id);
       }
-      const x=parseFloat(marquee.style.left),y=parseFloat(marquee.style.top);
-      const width=parseFloat(marquee.style.width),height=parseFloat(marquee.style.height);
-      marquee.style.display='none';
-      if(!commit||width*state.zoom<5||height*state.zoom<5)return;
-      canvasStage.querySelectorAll('.block-card').forEach(card=>{
-        const b=cardBounds(card);
-        if(b.x<x+width&&b.x+b.width>x&&b.y<y+height&&b.y+b.height>y)state.selectedIds.add(card.dataset.blockId);
-      });
-      for(const s of strokeList())if(cameraMath.strokeIntersectsRect(s,{x,y,width,height}))state.selectedInk.add(s.id);
       updateSelectionUI();
     }
     canvasWrap.addEventListener('pointerup',e=>finishSelection(e,true));
     canvasWrap.addEventListener('pointercancel',e=>finishSelection(e,false));
     canvasWrap.addEventListener('lostpointercapture',e=>finishSelection(e,false));
+    window.addEventListener('blur',cancelSelectionGesture);
+    window.addEventListener('resize',cancelSelectionGesture);
 
     $('areaModeBtn').onclick=()=>setMode(toolMode==='select'?'pan':'select');
-    $('lassoMode').onclick=()=>setMode(toolMode==='lasso'?'pan':'lasso');
-    $('moveSelection').onclick=()=>setMode(toolMode==='move'?'pan':'move');
-    $('connectSelection').onclick=()=>{const ids=[...state.selectedIds];if(ids.length===2)saveBoard('link',{from:ids[0],to:ids[1]})};
-    $('clearSelectionBtn').onclick = () => {
-      state.selectedIds.clear();state.selectedInk.clear();
-      if(toolMode==='move')setMode('pan');updateSelectionUI();
+    $('moveSelection').onclick=()=>setMode(toolMode==='move'?'select':'move');
+    $('connectSelection').onclick=()=>{
+      if(toolMode==='connect')setMode('pan');
+      else if(state.selectedIds.size===2){const [from,to]=state.selectedIds;saveBoard('link',{from,to})}
+      else startConnect(state.selectedIds.size===1?[...state.selectedIds][0]:null);
     };
+    $('clearSelectionBtn').onclick=()=>{clearSelection();if(toolMode==='connect')setMode('pan')};
     function zoomAt(value,x,y){
       if(stroke||erasing||selectionDrag||groupDrag)return;
       const size=viewport(), anchor=x==null||y==null?{x:size.width/2,y:size.height/2}:localPoint(x,y);
@@ -2591,7 +2675,7 @@
       if(file.size>8*1024*1024||!file.size){toast('Choose an attachment under 8 MB.','error');clearAssistantAttachment();return}
       assistantFile=file;$('assistantAttachmentName').textContent=file.name;$('assistantRemove').hidden=false;
     };
-    document.querySelectorAll('[data-suggest]').forEach(b=>b.onclick=()=>{$('queryInput').value=b.dataset.suggest;$('queryInput').focus()});
+    document.querySelectorAll('[data-suggest]').forEach(b=>b.onclick=()=>{$('queryInput').value=b.dataset.suggest;$('queryInput').focus();if(b.dataset.suggest.startsWith('Quiz me'))$('prompterForm').requestSubmit()});
     function resetAssistantForRun(){
       assistantRequest?.abort();assistantRequest=null;clearAssistantAttachment();
       $('assistantStop').hidden=true;$('assistantSend').disabled=false;
@@ -2606,12 +2690,18 @@
         const q=document.createElement('div');q.className='assistant-entry user';q.textContent=entry.question+(entry.fileName?' · '+entry.fileName:'');area.append(q);
         const a=document.createElement('div');a.className='assistant-entry response';area.append(a);
         const data=entry.result;
+        if(entry.error||data?.error||(data?.used_llm===false&&data.mode!=='locate')){
+          a.classList.add('assistant-error');const msg=document.createElement('p');msg.textContent=entry.error||data?.error||'No AI answer was generated. Choose an available Gemini model and retry.';a.append(msg);
+          const retry=document.createElement('button');retry.className='btn btn-outline';retry.textContent='Retry question';
+          retry.onclick=()=>{$('queryInput').value=entry.question;$('queryInput').focus();if(entry.fileName)toast('Reattach the original file before retrying.');else $('prompterForm').requestSubmit()};a.append(retry);continue;
+        }
         if(!data){
-          a.textContent=entry.error||entry.preview||'Thinking…';
+          a.textContent=entry.preview||'Thinking…';
           if(entry.status==='stopped')a.append(document.createTextNode(String.fromCharCode(10)+'Response stopped.'));
           continue;
         }
-        if(data.error){a.textContent=data.error;continue}
+        const label=document.createElement('div');label.className='assistant-source-label';
+        label.textContent=data.used_llm?'Gemini · '+(data.model||'AI answer'):'Local canvas search';a.append(label);
         if(data.sections?.length){
           for(const part of data.sections){
             const heading=document.createElement('h4');heading.textContent=(part.supplementary?'Supplementary · ':'')+part.heading;a.append(heading);
@@ -2631,6 +2721,7 @@
           const text=document.createElement('div');text.style.whiteSpace='pre-wrap';text.textContent=data.answer||'';a.append(text);
           for(const id of data.matched_block_ids||[]){const btn=document.createElement('button');btn.className='btn btn-outline';const block=state.currentData?.visible?.find(b=>b.id===id);btn.textContent=block?'Block #'+block.order:'Locate block';btn.onclick=()=>centerCard(document.querySelector('.block-card[data-block-id="'+CSS.escape(id)+'"]'));a.append(btn)}
         }
+        if(!data.used_llm&&data.mode!=='locate')continue;
         const add=document.createElement('button');add.className='btn btn-outline';setIconLabel(add,'plus','Add to whiteboard');
         add.onclick=()=>{
           compose();$('cardName').value=entry.question.slice(0,120);
@@ -2641,12 +2732,12 @@
       area.scrollTop=area.scrollHeight;
     }
     $('assistantStop').onclick=()=>assistantRequest?.abort();
-    $('queryInput').onkeydown=e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();$('prompterForm').requestSubmit()}};
+    $('queryInput').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('prompterForm').requestSubmit()}};
     $('prompterForm').onsubmit=async ev=>{
       ev.preventDefault();if(!state.currentRunId||assistantRequest)return;
       const question=$('queryInput').value.trim();if(!question)return;
       const run=state.currentRunId,chat=assistantChat(run),entry={question,fileName:assistantFile?.name||'',status:'pending',preview:''};
-      const prior=chat.filter(e=>e.result?.answer).slice(-4).map(e=>[e.question,e.result.answer]);
+      const prior=chat.filter(e=>e.result?.used_llm&&e.result?.answer).slice(-4).map(e=>[e.question,e.result.answer]);
       chat.push(entry);if(chat.length>40)chat.shift();persistChat(run);$('queryInput').value='';const file=assistantFile;clearAssistantAttachment();
       const controller=new AbortController();assistantRequest=controller;$('assistantStop').hidden=false;$('assistantSend').disabled=true;
       renderAssistantHistory();
@@ -2654,13 +2745,13 @@
         let attachment=null;
         if(file){attachment={name:file.name,mime_type:imageMime(file)||file.type||'application/octet-stream',data:await imageBase64(file)}}
         const response=await fetch('/api/query-stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,
-          body:JSON.stringify({run_id:run,query:question,history:prior,selected_block_ids:[...state.selectedIds],mode:$('queryMode').value==='notebook'?'ask':$('queryMode').value,scope:$('queryMode').value,model:prefs.defaultModel||$('runModel').value,attachment})});
+          body:JSON.stringify({run_id:run,query:question,history:prior,selected_block_ids:[...state.selectedIds],mode:$('queryMode').value==='notebook'?'ask':$('queryMode').value,scope:$('queryMode').value,model:$('assistantModel').value,attachment})});
         if(!response.ok){const err=await response.json();throw Error(err.error||'Assistant request failed')}
         const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
         function accept(line){
           if(!line.trim())return;const event=JSON.parse(line);
           if(event.type==='preview')entry.preview=event.text;
-          if(event.type==='final'){entry.result=event.data;entry.status='complete'}
+          if(event.type==='final'){entry.result=event.data;entry.status=event.data.error?'error':'complete';entry.preview=''}
           if(state.currentRunId===run)renderAssistantHistory();
         }
         for(;;){
@@ -2694,8 +2785,8 @@
       const native=window.fetch.bind(window);
       const cfg=await (await native('/api/config')).json();
       modelChoices=Array.isArray(cfg.models)&&cfg.models.length?cfg.models:[{id:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite'}];
-      const chosen=modelChoices.some(m=>m.id===prefs.defaultModel)?prefs.defaultModel:modelChoices.some(m=>m.id===cfg.default_model)?cfg.default_model:modelChoices[0].id;
-      fillModelSelect($('runModel'),chosen);fillModelSelect($('defaultModelChoice'),chosen);
+      const chosen=modelChoices.some(m=>m.id===prefs.defaultModel)?prefs.defaultModel:cfg.default_model||modelChoices[0].id;
+      fillModelSelect($('runModel'),chosen);fillModelSelect($('defaultModelChoice'),chosen);fillModelSelect($('assistantModel'),chosen);
       if (!cfg.url) return loadRuns();
       const auth=async (path,body,token)=>{
         const r=await native(cfg.url+'/auth/v1/'+path,{method:path==='user'?'PUT':'POST',

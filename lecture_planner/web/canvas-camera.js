@@ -75,6 +75,9 @@
     }
     return false;
   }
+  function selectionRect(a,b,pad=0){
+    return {x:Math.min(a.x,b.x)-pad,y:Math.min(a.y,b.y)-pad,width:Math.abs(a.x-b.x)+2*pad,height:Math.abs(a.y-b.y)+2*pad};
+  }
   function extent(rects){
     if(!rects.length)return {x:-100,y:-100,width:200,height:200};
     const x=Math.min(...rects.map(b=>b.x)),y=Math.min(...rects.map(b=>b.y));
@@ -84,14 +87,14 @@
     const xs=s.points.map(p=>p[0]),ys=s.points.map(p=>p[1]),pad=s.width/2;
     return {x:Math.min(...xs)-pad,y:Math.min(...ys)-pad,width:Math.max(...xs)-Math.min(...xs)+2*pad,height:Math.max(...ys)-Math.min(...ys)+2*pad};
   }
-  function shapePoints(kind,a,b){
+  function shapePoints(kind,a,b,zoom=1){
     const [x,y]=a,[u,v]=b,dx=u-x,dy=v-y;
     if(kind==='rect')return [[x,y],[u,y],[u,v],[x,v],[x,y]];
     if(kind==='ellipse')return Array.from({length:65},(_,i)=>{
       const t=i*Math.PI/32;return [(x+u)/2+dx/2*Math.cos(t),(y+v)/2+dy/2*Math.sin(t)];
     });
     if(kind==='arrow'){
-      const angle=Math.atan2(dy,dx),length=Math.min(Math.hypot(dx,dy)*.33,24);
+      const angle=Math.atan2(dy,dx),length=Math.min(Math.hypot(dx,dy)*.33,24/clampZoom(zoom));
       const end=theta=>[u-length*Math.cos(theta),v-length*Math.sin(theta)];
       return [[x,y],[u,v],end(angle-.55),[u,v],end(angle+.55)];
     }
@@ -160,5 +163,5 @@
     return {...next,guides};
   }
   const brushWidth=(screenWidth,zoom)=>screenWidth/clampZoom(zoom);
-  return {brushWidth,clampZoom, worldAt, screenAt, zoomAt, centerOn, pan, centerOf, fitZoom, freePlacement, strokeHitsSweep, strokeIntersectsRect,strokeBounds,extent,shapePoints,strokeIntersectsPolygon,rectIntersectsPolygon,clipStroke,snapPosition};
+  return {selectionRect,brushWidth,clampZoom, worldAt, screenAt, zoomAt, centerOn, pan, centerOf, fitZoom, freePlacement, strokeHitsSweep, strokeIntersectsRect,strokeBounds,extent,shapePoints,strokeIntersectsPolygon,rectIntersectsPolygon,clipStroke,snapPosition};
 });

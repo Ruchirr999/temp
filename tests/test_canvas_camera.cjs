@@ -77,3 +77,26 @@ test('fit all and snapping handle negative positions',()=>{
   assert.equal(snapped.x,0);
   assert.deepEqual(camera.shapePoints('rect',[0,0],[10,8]),[[0,0],[10,0],[10,8],[0,8],[0,0]]);
 });
+
+test('screen-space marquee maps to the same world rectangle across zoom levels', () => {
+  const a={x:-200,y:90}, b={x:45,y:160};
+  for (const zoom of [.05,.25,1,2,3]){
+    const view={x:310,y:210,zoom};
+    const start=camera.worldAt(view,camera.screenAt(view,a));
+    const end=camera.worldAt(view,camera.screenAt(view,b));
+    const rect=camera.selectionRect(start,end);
+    assert.ok(Math.abs(rect.x-a.x)<1e-8);
+    assert.ok(Math.abs(rect.y-a.y)<1e-8);
+    assert.ok(Math.abs(rect.width-245)<1e-8);
+    assert.ok(camera.strokeIntersectsRect({width:2,points:[[-300,100],[100,100]]},rect));
+    assert.deepEqual(camera.selectionRect(end,start),rect);
+  }
+});
+
+test('arrowheads remain visibly consistent at different drawing scales', () => {
+  for(const zoom of [.05,.25,1,2,3]){
+    const points=camera.shapePoints('arrow',[0,0],[180/zoom,0],zoom);
+    assert.equal(points[1][0],180/zoom);
+    assert.ok(Math.abs(Math.hypot(points[2][0]-points[1][0],points[2][1]-points[1][1])*zoom-24)<1e-8);
+  }
+});

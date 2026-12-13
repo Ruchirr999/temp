@@ -30,6 +30,9 @@
     #importDialog button.ghost{border-color:transparent;background:transparent;color:var(--muted)}
     #importDialog button.icon-btn{width:34px;padding:6px;flex:none}
     #importDialog :is(input:not([type=file]):not([type=radio]):not([type=range]),textarea,select){display:block;font:inherit;font-size:13px;min-width:0;width:100%;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 11px;margin:0}
+    #importDialog select{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23888e89' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;cursor:pointer}
+    #importDialog select:hover,#importDialog input[list]:hover{border-color:var(--accent)}
+    @supports (appearance:base-select){#importDialog select{background-image:none;padding-right:12px;display:flex}}
     #importDialog textarea{resize:vertical;line-height:1.5;min-height:68px}
     #importDialog :is(input,textarea,select)::placeholder{color:var(--muted);opacity:.85}
     #importDialog :is(input,textarea,select):focus-visible{outline:2px solid var(--accent);outline-offset:1px}

@@ -637,7 +637,7 @@ def test_local_query_stream_and_attachment_validation(server_ctx):
     status,ct,body=_dispatch(handler,'POST','/api/query-stream',{'run_id':'legacy-run-1','query':'derivative'})
     assert status==200 and 'ndjson' in ct
     final=json.loads(body.strip())
-    assert final['type']=='final' and final['data']['answer']
+    assert final['type']=='final' and final['data']['code']=='ai_disabled'
     assert partial_answer_preview('{"sections":[{"heading":"Power rule","points":["First","Incomplete')=='Power rule\n• First'
     data=base64.b64encode(b'The formula is x squared').decode()
     assert parse_attachment({'name':'notes.txt','mime_type':'text/plain','data':data})==(None,'The formula is x squared')
@@ -659,3 +659,57 @@ def test_text_box_and_linked_connectors(server_ctx):
     assert state['board']['connectors'][0]['to']==new['id']
     assert do('unlink',id='b1')['board']['connectors']==[]
     assert len(do('undo')['board']['connectors'])==1
+
+def test_assistant_quiz_and_followup_stream(server_ctx, monkeypatch):
+    from lecture_planner import provider
+    _, runs = server_ctx
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    calls = []
+    class Model:
+        def __init__(self, model): self.model = model
+        def generate(self, prompt, schema, **kwargs):
+            calls.append((self.model, prompt))
+            result = schema(sections=[dict(heading='Question 1',
+                points=['What is the derivative of x squared?'], block_ids=['b1'], supplementary=False)])
+            callback = kwargs.get('on_chunk')
+            if callback:
+                callback(None)
+                callback(result.model_dump_json())
+            return result
+        def close(self): pass
+    monkeypatch.setattr(provider, 'Gemini', Model)
+    handler = make_handler(runs, JobManager(runs))
+    status, ct, body = _dispatch(handler, 'POST', '/api/query-stream',
+        dict(run_id='legacy-run-1', query='Quiz me', model='gemini-3.5-flash-lite',
+             history=[['Previous question', 'Previous answer']]))
+    events = [json.loads(line) for line in body.splitlines()]
+    assert status == 200 and any(e['type']=='preview' for e in events)
+    reply = events[-1]['data']
+    assert reply['used_llm'] and reply['model']=='gemini-3.5-flash-lite'
+    assert reply['sections'][0]['points']==['What is the derivative of x squared?']
+    assert reply['sections'][0]['refs'][0]['id']=='b1'
+    assert len(calls)==1 and 'ONE meaningful question' in calls[0][1]
+    assert 'Previous question' in calls[0][1]
+
+def test_assistant_no_silent_fallback(server_ctx, monkeypatch):
+    from lecture_planner import provider
+    _, runs = server_ctx
+    handler = make_handler(runs, JobManager(runs))
+    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+    payload = dict(run_id='legacy-run-1', query='Quiz me')
+    reply = json.loads(_dispatch(handler, 'POST', '/api/query-stream', payload)[2])['data']
+    assert reply['code']=='missing_key' and 'answer' not in reply
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-key')
+    class Model:
+        def __init__(self, model): pass
+        def generate(self, *args, **kwargs):
+            error=RuntimeError('secret provider payload')
+            error.code=429
+            raise error
+        def close(self): pass
+    monkeypatch.setattr(provider, 'Gemini', Model)
+    reply = json.loads(_dispatch(handler, 'POST', '/api/query-stream', payload)[2])['data']
+    assert reply['code']==429 and 'quota' in reply['error']
+    assert 'secret' not in str(reply) and 'answer' not in reply
+    status, _, reply = _dispatch(handler, 'POST', '/api/query', {**payload, 'mode':'locate', 'query':'power rule'})
+    assert status==200 and reply['matched_block_ids']==['b1']
