@@ -13,7 +13,7 @@ Executable contracts: lecture_planner/models.py, block_records.py, output.py and
 
 ## Storage and reliability
 
-Each run has a pipeline/schema version, exact config match on resume, atomic manifest updates, process lock, independent stage clients and fingerprinted validated checkpoints. Fingerprints cover prompts, model, source range, schema and pipeline version. Raw attempts are separated by attempt number. Failed stages do not overwrite validated outputs; corrupt/stale checkpoints are quarantined. Concurrency is bounded and successful segments retained. Stage metrics track cumulative attempts/seconds/tokens; summed stage time is not wall-clock latency. No arbitrary provider switches. One run per process directory; production auth, database, quotas and retention are not yet implemented.
+Each run has a pipeline/schema version, exact config match on resume, atomic manifest updates, process lock, independent stage clients and fingerprinted validated checkpoints. Fingerprints cover prompts, model, source range, schema and pipeline version. Raw attempts are separated by attempt number. Failed stages do not overwrite validated outputs; corrupt/stale checkpoints are quarantined. Concurrency is bounded and successful segments retained. Stage metrics track cumulative attempts/seconds/tokens; summed stage time is not wall-clock latency. Bounded automatic model switching is restricted to configured catalog candidates; requested-model fingerprints stay stable and actual producer models are journaled separately. One run per process directory; production auth, database, quotas and retention are not yet implemented.
 
 ## Frontend/edit interface
 

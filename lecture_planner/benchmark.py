@@ -8,7 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from .runtime import save
 from .segmented import run_segmented
-from .validation import normalize_youtube
+from .validation import normalize_youtube, content_hash
 from .input_gate import fetch_youtube_duration
 
 def main():
@@ -38,7 +38,11 @@ def main():
     if not selected:
         parser.error("No matching benchmark cases")
     args.output.mkdir(parents=True, exist_ok=True)
-    outcomes = []
+    report_path = args.output/"benchmark-report.json"
+    previous = json.loads(report_path.read_text()).get("outcomes", []) if report_path.exists() else []
+    # Accumulate results across small, quota-friendly runs instead of overwriting the cohort.
+    expected = {c["id"]: c["url"] for c in cases}
+    outcomes = {r["case"]:r for r in previous if expected.get(r.get("case"))==r.get("url")}
     for case in selected:
         run = args.output/case["id"]
         manifest_path = run/"manifest.json"
@@ -51,18 +55,20 @@ def main():
             run_segmented(case["url"],duration,model=args.model or old.get("model"),
                           language=case.get("language","English"),resume=run,workers=args.workers)
             result=json.loads((run/"result.json").read_text())
-            outcome.update(status=result["status"],metrics=result["metrics"],execution_completed=True)
+            outcome.update(status=result["status"],metrics=result["metrics"],execution_completed=True,
+                           result_hash=content_hash(result),generation_models=result.get("source",{}).get("generation_models",[]))
         except Exception as exc:
             outcome.update(status="failed",execution_completed=False,error=type(exc).__name__)
-        outcomes.append(outcome)
-        save(args.output/"benchmark-report.json",{"outcomes":outcomes,
-            "execution_success_rate":sum(r["execution_completed"] for r in outcomes)/len(outcomes),
+        outcomes[case["id"]]=outcome
+        assessed=[outcomes[c["id"]] for c in cases if c["id"] in outcomes]
+        save(report_path,{"outcomes":assessed,"expected_cases":list(expected),
+            "execution_success_rate":sum(r["execution_completed"] for r in assessed)/len(cases),
             "source_quality":"not_measured_until_human_review",
             "manual_rubric":{"concept_recall":"covered required teaching points / reference points",
                             "equation_accuracy":"correct equations / reference equations",
                             "timestamp_accuracy":"within 15 seconds / sampled citations",
                             "diagram_accuracy":"correct topology and labels / sampled diagrams",
                             "pedagogy":"human 1–5 rating"}})
-    return 0 if all(r["execution_completed"] for r in outcomes) else 1
+    return 0 if all(outcomes[c["id"]]["execution_completed"] for c in selected) else 1
 if __name__=="__main__":
     raise SystemExit(main())

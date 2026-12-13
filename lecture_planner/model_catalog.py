@@ -16,3 +16,22 @@ DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 def catalog():
     return [{"id": model, "label": label} for model, label in FREE_MODELS]
+
+
+def auto_switch_enabled():
+    import os
+    return os.getenv("GEMINI_AUTO_SWITCH", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def fallback_candidates(preferred):
+    """Use only the existing free-tier candidate catalog. Availability is project-specific."""
+    import os
+    known = {model for model, _ in FREE_MODELS}
+    if not auto_switch_enabled() or preferred not in known:
+        return (preferred,)
+    default_order = (DEFAULT_MODEL, "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+                     "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3-flash-preview",
+                     "gemini-4-hydrogen")
+    configured = os.getenv("GEMINI_FALLBACK_MODELS")
+    order = [m.strip() for m in configured.split(",")] if configured is not None else default_order
+    return tuple(dict.fromkeys([preferred, *(m for m in order if m in known)]))

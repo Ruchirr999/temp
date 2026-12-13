@@ -103,7 +103,7 @@ class RunStore:
         with self.lock:
             attempt = self.manifest["stages"].get(name, {}).get("attempts", 0) + 1
         self._record(name, status="running", fingerprint=fingerprint, attempts=attempt,
-                     cache_hit=False, error=None, model=inputs.get("model") if isinstance(inputs,dict) else None)
+                     cache_hit=False, error=None, model=inputs.get("model") if isinstance(inputs,dict) else None, producer_model=None, producer_models=[])
         started = time.monotonic()
         client = None
         usage = []
@@ -136,7 +136,17 @@ class RunStore:
             with self.lock:
                 prior = self.manifest["stages"][name].get("usage", [])
                 elapsed = self.manifest["stages"][name].get("seconds", 0)
-                self._record(name, usage=prior + usage, request_count=self.manifest["stages"][name].get("request_count", 0)+request_count, seconds=round(elapsed + time.monotonic()-started, 3))
+                stage = self.manifest["stages"][name]
+                producer_models = list(getattr(client, "producer_models", [])) if client else []
+                producer_model = getattr(client, "producer_model", None) if client else None
+                if not producer_models and producer_model:
+                    producer_models = [producer_model]
+                self._record(name, usage=prior + usage,
+                             request_count=stage.get("request_count", 0)+request_count,
+                             seconds=round(elapsed + time.monotonic()-started, 3),
+                             producer_model=producer_model, producer_models=producer_models,
+                             model_attempts=stage.get("model_attempts", [])+list(getattr(client,"model_attempts",[])),
+                             model_switches=stage.get("model_switches", [])+list(getattr(client,"model_switches",[])))
 
     def metrics(self):
         with self.lock:

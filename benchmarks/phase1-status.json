@@ -1,0 +1,12 @@
+{
+  "status": "in_progress",
+  "expected_cases": 10,
+  "completed_cases": 0,
+  "reviewed_cases": 0,
+  "remaining": [
+    "Run and independently review benchmark lectures",
+    "Measure academic quality, latency, reliability and cost",
+    "Resolve critical issues and rerun changed cases"
+  ],
+  "next_phase": "Phase 2 — interactive academic blocks"
+}

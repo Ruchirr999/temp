@@ -1,0 +1,23 @@
+{
+  "cases": {
+    "vectors": {
+      "result_hash": "COPY_RESULT_HASH_FROM_BENCHMARK_REPORT",
+      "reviewer": "",
+      "reference_outline": "",
+      "concept_recall": {"correct": 0, "total": 0},
+      "equation_accuracy": {"correct": 0, "total": 0, "not_applicable_reason": ""},
+      "timestamp_accuracy": {"correct": 0, "total": 0},
+      "diagram_accuracy": {"correct": 0, "total": 0, "not_applicable_reason": ""},
+      "block_relevance": {"correct": 0, "total": 0},
+      "pedagogy": null,
+      "serious_hallucinations": null,
+      "silent_content_loss": null
+    }
+  },
+  "operations": {
+    "resume_verified": false,
+    "cost_and_quota_reviewed": false,
+    "latency_reviewed": false,
+    "no_unapproved_billing": false
+  }
+}

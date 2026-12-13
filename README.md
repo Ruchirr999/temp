@@ -46,7 +46,7 @@ Block UUIDs remain stable on resume. Immutable revisions enable future prompt-dr
 .venv/bin/python -m lecture_planner.export_schemas
 ```
 
-The benchmark is dry-run by default. All real results require source review; automated tests use mock providers and do not establish live reliability. Treat generated content as untrusted when rendering Markdown; sanitize HTML and external URLs in the future frontend.
+The benchmark is dry-run by default. See [Phase 1 execution and acceptance gate](docs/phase1-execution.md) for the current academic-quality roadmap. All real results require source review; automated tests use mock providers and do not establish live reliability. Treat generated content as untrusted when rendering Markdown; sanitize HTML and external URLs in the future frontend.
 
 ## Local whiteboard UI (Gemini layout, ChatGPT pipeline)
 
@@ -105,3 +105,7 @@ The floating tools support fit-all, minimap navigation, rectangular note and ink
 The assistant reports Gemini configuration, quota and model errors explicitly instead of silently substituting note search. Choose an assistant model independently, retry failed questions, and use Quiz me for one question at a time. Locate on Canvas remains an offline search. Select area replaces the previous lasso: drag a rectangle, Shift-drag to toggle items, click blank space or press Escape to clear. Use Arrow (A) to drag an arrow, or Connect notes to click a source and destination.
 
 Normal view / Pan (H), Select area (V), Draw (P), Eraser (E), and Arrow (A) are mutually exclusive tools. Click blank canvas to clear selection in normal view or area selection, or press Escape to return to normal view. Shift toggles additional selected items; Space temporarily pans without losing the active tool or selection. Moving a selection starts only on a selected note or stroke. Switching tools cancels unfinished gestures without saving partial drawings.
+
+### Automatic Gemini model routing
+
+The selected Gemini model is the preferred model. By default, the provider tries other catalog candidates on quota, model availability/capability, or exhausted transient service errors. Fallback is bounded by the existing six-request budget per generation (including repairs), retains validated checkpoints, records actual producer models in manifests and results, and shares cooldowns between parallel clients in the same process. No switch on invalid credentials, invalid input, or safety blocks. Set `GEMINI_AUTO_SWITCH=0` to use a fixed model, or set `GEMINI_FALLBACK_MODELS` to a comma-separated subset of catalog IDs. Use a billing-disabled project: the catalog is not a guarantee of free quota or eligibility.

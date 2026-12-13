@@ -911,7 +911,8 @@
       <div class="settings-row"><label for="contrastChoice">High contrast borders</label><input type="checkbox" id="contrastChoice"></div>
       <div class="settings-row"><label for="miniChoice">Show minimap</label><input type="checkbox" id="miniChoice" checked></div>
       <div class="settings-row"><label for="notifyChoice">Lecture ready notifications</label><input type="checkbox" id="notifyChoice"></div>
-      <div class="settings-row"><label for="defaultModelChoice">Default Gemini model</label><select id="defaultModelChoice"><option>Loading models…</option></select></div>
+      <div class="settings-row"><label for="defaultModelChoice">Preferred Gemini model</label><select id="defaultModelChoice"><option>Loading models…</option></select></div>
+      <p id="autoSwitchSettings" class="composer-hint">Loading automatic model switching status…</p>
       <div class="settings-row"><label for="languageChoice">Lecture language</label><select id="languageChoice"><option>English</option><option>Hindi</option><option>Spanish</option><option>French</option><option>German</option></select></div><div class="settings-row"><label for="workersChoice">Parallel stages</label><select id="workersChoice"><option value="1">1 (quota friendly)</option><option value="2">2</option><option value="3">3</option></select></div><p>Keyboard shortcuts: Space to pan, P for pen, E for eraser, V for select, H for normal view, A for arrow, Esc to clear, F to fit all, ⌘/Ctrl+Z to undo.</p>
     </section>
     <div class="dialog-footer"><button class="btn btn-primary" id="settingsDone">Done</button></div>
@@ -968,11 +969,12 @@
         <input type="text" id="runChapter" aria-label="Chapter" list="chapters" maxlength="200" placeholder="Chapter (e.g. Derivatives)" />
       </div>
       <div class="row-inline">
-        <select id="runModel" aria-label="Gemini free-tier model"><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option></select>
+        <select id="runModel" aria-label="Preferred Gemini model"><option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option></select>
         <label class="row-inline" style="white-space:nowrap;">
           <input type="checkbox" id="runDemo" style="width:auto;" /> Demo
         </label>
       </div>
+      <small id="autoSwitchHint" style="color:var(--muted);font-size:11px"></small>
       <button type="submit" class="btn btn-primary">Generate Blocks</button>
     </form>
 
@@ -2678,8 +2680,9 @@
         fill.style.width=(job.status==='completed'?100:Math.min(95,Math.round(100*(p.completed||0)/Math.max(1,p.estimated_total||1))))+'%';meter.append(fill);banner.append(meter);
         const status=document.createElement('div');status.className='job-details';status.textContent=(p.completed||0)+' complete · '+(p.failed||0)+' failed · '+(p.running?.length||0)+' running · '+Math.max(0,(p.estimated_total||0)-(p.completed||0)-(p.failed||0)-(p.running?.length||0))+' pending (est.)';banner.append(status);
         const details=document.createElement('details');details.open=!!wasOpen;const summary=document.createElement('summary');summary.textContent='Processing stages (estimated progress)';details.append(summary);
-        for(const stage of p.details||[]){const row=document.createElement('div');row.className='job-details';row.textContent=stage.name+' · '+stage.status;details.append(row)}
+        for(const stage of p.details||[]){const row=document.createElement('div');row.className='job-details';row.textContent=stage.name+' · '+stage.status+(stage.model?' · '+stage.model:'');details.append(row)}
         banner.append(details);
+        if(p.model_switches?.length){const switchNotice=document.createElement('div');switchNotice.className='job-details';switchNotice.textContent=p.model_switches.at(-1);banner.append(switchNotice)}
         if (job.status === 'completed') {
           clearInterval(timer);jobTimer=null;
           banner.textContent = 'Lecture ready!';
@@ -2836,6 +2839,8 @@
       const native=window.fetch.bind(window);
       const cfg=await (await native('/api/config')).json();
       modelChoices=Array.isArray(cfg.models)&&cfg.models.length?cfg.models:[{id:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite'}];
+      $('autoSwitchHint').textContent=cfg.auto_switch?'Automatic model switching enabled · project quotas apply':'Fixed model · automatic switching disabled';
+      $('autoSwitchSettings').textContent=cfg.auto_switch?'Automatic model switching is enabled for catalog models. The selected model is preferred; quota and availability failures may use other configured candidates. Use a billing-disabled Gemini project to avoid charges. Set GEMINI_AUTO_SWITCH=0 in .env to use only the preferred model.':'Automatic switching is disabled in .env. The selected model is used exclusively.';
       const chosen=modelChoices.some(m=>m.id===prefs.defaultModel)?prefs.defaultModel:cfg.default_model||modelChoices[0].id;
       fillModelSelect($('runModel'),chosen);fillModelSelect($('defaultModelChoice'),chosen);fillModelSelect($('assistantModel'),chosen);
       if (!cfg.url) return loadRuns();

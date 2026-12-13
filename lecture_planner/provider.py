@@ -2,6 +2,8 @@ import os
 import re
 import json
 import time
+import threading
+import hashlib
 import httpx
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +11,7 @@ from .repair import clean_timestamps
 from google import genai
 from google.genai import types
 from .prompts import SYSTEM
+from .model_catalog import fallback_candidates
 
 DEFAULT_TIMEOUT_MS = 600_000
 TRANSIENT_STATUS_CODES = {408, 429, 500, 502, 503, 504}
@@ -20,17 +23,85 @@ def quota_delay(detail, attempt):
     return max(30 * 2 ** (attempt - 1), float(hint[1]) + 1 if hint else 0)
 
 
+class ModelCooldowns:
+    """Process-local circuit breaker shared by parallel clients on the same API key."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._unavailable = {}
+
+    def block(self, key, model, seconds, code):
+        with self._lock:
+            previous = self._unavailable.get((key, model), (0, None))
+            self._unavailable[(key, model)] = (max(previous[0], time.monotonic()+seconds), code)
+
+    def available(self, key, model):
+        with self._lock:
+            return self._unavailable.get((key, model), (0, None))[0] <= time.monotonic()
+
+    def reason(self, key, model):
+        with self._lock:
+            return self._unavailable.get((key, model), (0, None))[1]
+
+
+_COOLDOWNS = ModelCooldowns()
+
+
 class Gemini:
     def __init__(self, model):
         key = os.getenv('GEMINI_API_KEY')
         if not key:
             raise ValueError('Set GEMINI_API_KEY in .env using a free-tier Google AI Studio project. Do not paste it into chat.')
         self.model = model
+        self.requested_model = model
+        self.candidates = fallback_candidates(model)
+        self.cooldowns = _COOLDOWNS
+        self.pool_key = hashlib.sha256(key.encode()).hexdigest()
+        self.model_attempts = []
+        self.model_switches = []
+        self.response_models = []
+        self.producer_models = []
+        self.producer_model = None
         timeout_ms = int(os.getenv('GEMINI_TIMEOUT_MS', DEFAULT_TIMEOUT_MS))
         self.max_transient_attempts = MAX_TRANSIENT_ATTEMPTS
         self.client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1)))
         self.usage = []
         self.request_count = 0
+
+    def _switch_model(self, reason):
+        candidates = getattr(self, "candidates", (self.model,))
+        if len(candidates) < 2:
+            return False
+        for candidate in candidates:
+            if candidate != self.model and self.cooldowns.available(self.pool_key, candidate):
+                old = self.model
+                self.model = candidate
+                self.model_switches.append({"from": old, "to": candidate, "reason": reason})
+                print(f"Gemini auto-switch: {old} → {candidate} ({reason})", flush=True)
+                return True
+        return False
+
+    def _block_model(self, seconds, code):
+        if len(getattr(self, "candidates", (self.model,))) > 1:
+            self.cooldowns.block(self.pool_key, self.model, seconds, code)
+
+    def _select_available(self):
+        if len(getattr(self, "candidates", (self.model,))) < 2:
+            return
+        if self.cooldowns.available(self.pool_key, self.model):
+            return
+        if self._switch_model("cooldown"):
+            return
+        error = RuntimeError("All configured Gemini fallback models are cooling down; resume after quota or service recovery.")
+        error.code = self.cooldowns.reason(self.pool_key, self.model)
+        raise error
+
+    def _produced(self, model, result):
+        self.producer_model = model
+        if not hasattr(self, "producer_models"):
+            self.producer_models = []
+        if model not in self.producer_models:
+            self.producer_models.append(model)
+        return result
 
     def generate(self, prompt, schema, video_url=None, raw_path=None, repair_allowed=True, completion_retry=True, video_range=None, budget=None, attachment=None, on_chunk=None):
         # One request budget shared across retries and recursive repairs.
@@ -43,11 +114,18 @@ class Gemini:
                 video_metadata=types.VideoMetadata(start_offset=f'{video_range[0]}s', end_offset=f'{video_range[1]}s') if video_range else None))
         max_attempts = getattr(self, 'max_transient_attempts', MAX_TRANSIENT_ATTEMPTS)
         response = None
-        for attempt in range(1, max_attempts + 1):
+        attempt = 0
+        self._select_available()
+        while True:
+            attempt += 1
             if budget[0] <= 0:
                 raise RuntimeError("Gemini request budget exhausted")
             budget[0] -= 1
             self.request_count = getattr(self, "request_count", 0) + 1
+            model_used = self.model
+            if not hasattr(self, "model_attempts"): self.model_attempts = []
+            entry = {"model": model_used, "status": "started"}
+            self.model_attempts.append(entry)
             try:
                 contents=types.Content(role='user', parts=parts)
                 config=types.GenerateContentConfig(
@@ -78,6 +156,9 @@ class Gemini:
                         close=getattr(iterator,'close',None)
                         if close:close()
                     response=SimpleNamespace(text=''.join(pieces),candidates=candidates,usage_metadata=usage)
+                entry["status"] = "response"
+                if not hasattr(self, "response_models"): self.response_models = []
+                self.response_models.append(model_used)
                 break
             except (BrokenPipeError,ConnectionResetError):
                 raise
@@ -85,10 +166,22 @@ class Gemini:
                 # Provider messages can contain request data; never dump credentials or payloads.
                 code = getattr(exc, 'code', None)
                 detail = str(getattr(exc, 'message', ''))
+                entry.update(status="failed", code=code or type(exc).__name__)
                 is_daily_quota = code == 429 and any(x in detail.lower() for x in ('perday', 'per_day', 'per day'))
                 is_transient = ((code in TRANSIENT_STATUS_CODES) or isinstance(exc, (TimeoutError, httpx.TimeoutException, httpx.NetworkError))) and not is_daily_quota
                 if code == 429 and quota_delay(detail, attempt) > 120:
                     is_transient = False
+                # Quota errors and unavailable model/capability errors can switch immediately.
+                # Do not route around authentication, invalid input, safety or billing errors.
+                unsupported = code == 400 and bool(re.search(r"model.{0,100}(not supported|does not support|not available|not found)|(?:not supported|unsupported).{0,100}model", detail, re.I))
+                eligible = code in (429, 404) or unsupported or (code in (408, 500, 502, 503, 504) and attempt >= max_attempts)
+                if eligible and len(getattr(self, "candidates", (self.model,))) > 1:
+                    cooldown = (86400 if is_daily_quota else quota_delay(detail, attempt)) if code == 429 else (600 if code in (404, 400) else 60)
+                    self._block_model(cooldown, code)
+                    if budget[0] > 0 and self._switch_model("quota" if code == 429 else "unavailable"):
+                        if on_chunk: on_chunk(None)
+                        attempt = 0
+                        continue
                 if is_transient and attempt < max_attempts and budget[0] > 0:
                     delay = quota_delay(detail, attempt) if code == 429 else 2 ** attempt
                     print(f'Transient Gemini error ({code or type(exc).__name__}); retrying in {delay}s ({attempt}/{max_attempts})', flush=True)
@@ -98,14 +191,15 @@ class Gemini:
                 error.code = code
                 error.detail = detail.replace(os.getenv('GEMINI_API_KEY', 'never-a-real-key'), '[REDACTED]')
                 raise error from None
-        self.usage.append(response.usage_metadata.model_dump(mode='json') if response.usage_metadata else {})
+        usage = response.usage_metadata.model_dump(mode='json') if response.usage_metadata else {}
+        self.usage.append({**usage, "model": model_used})
         if raw_path and response.text:
             Path(raw_path).write_text(response.text)
         finish = response.candidates[0].finish_reason if response.candidates else None
         if raw_path:
             Path(str(raw_path) + '.metadata.json').write_text(json.dumps({
                 'finish_reason': str(finish), 'usage': self.usage[-1],
-                'model': self.model, 'max_output_tokens': 32768,
+                'model': model_used, 'max_output_tokens': 4096 if schema.__name__ == 'QueryReply' else 32768,
             }, indent=2))
         retry_reason = None
         if finish == types.FinishReason.MAX_TOKENS:
@@ -174,7 +268,7 @@ class Gemini:
         if warnings and raw_path:
             Path(str(raw_path) + '.warnings.json').write_text(json.dumps(warnings, indent=2))
         try:
-            return schema.model_validate(cleaned)
+            return self._produced(model_used, schema.model_validate(cleaned))
         except ValueError:
             if not completion_retry or budget[0] <= 0:
                 raise

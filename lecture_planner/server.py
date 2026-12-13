@@ -24,7 +24,7 @@ from .block_records import BlockRecord, BlockRevision, CanvasBounds, build_block
 from .models import BlockPlan, LectureEvidence, NoteBlock
 from .runtime import save, PIPELINE_VERSION
 from .image_notes import MAX_IMAGE_BODY
-from .model_catalog import catalog, DEFAULT_MODEL
+from .model_catalog import catalog, DEFAULT_MODEL, auto_switch_enabled, fallback_candidates
 
 WEB_DIR = Path(__file__).resolve().parent / 'web'
 SAFE_ID_RE = re.compile(r'^[A-Za-z0-9._-]+$')
@@ -374,7 +374,8 @@ def answer_query(
                 if not item['refs']:
                     item['supplementary'] = True
                 sections.append(item)
-            return dict(mode=mode, sections=sections, used_llm=True, model=chosen_model,
+            return dict(mode=mode, sections=sections, used_llm=True, model=getattr(client,"producer_model",None) or chosen_model,
+                        preferred_model=chosen_model, model_switches=getattr(client,"model_switches",[]),
                         answer='\n'.join(x['heading']+' '+ ' '.join(x['points']) for x in sections))
         except (BrokenPipeError, ConnectionResetError):
             raise
@@ -525,7 +526,10 @@ class JobManager:
             'running': [name for name, stage in stages.items() if stage.get('status')=='running'],
             'completed': sum(stage.get('status')=='completed' for stage in stages.values()),
             'failed': sum(stage.get('status')=='failed' for stage in stages.values()),
-            'details': [{'name':name,'status':stage.get('status','pending')} for name,stage in stages.items()],
+            'details': [{'name':name,'status':stage.get('status','pending'),
+                         'model':stage.get('producer_model') or stage.get('model')} for name,stage in stages.items()],
+            'model_switches': [line.strip() for line in result.get('logs','').splitlines()
+                               if line.startswith('Gemini auto-switch:')][-5:],
             'estimated_total': max(len(stages),3*len(manifest.get('segments',[]))+3)}
         return result
 
@@ -632,7 +636,8 @@ def make_handler(runs_dir: Path, jobs: JobManager, use_llm: bool = True):
                 return
 
             if path=='/api/config':
-                return self._send_json(200,{**(settings or {}),'models':catalog(),'default_model':os.getenv('GEMINI_MODEL',DEFAULT_MODEL)})
+                return self._send_json(200,{**(settings or {}),'models':catalog(),'default_model':os.getenv('GEMINI_MODEL',DEFAULT_MODEL),'auto_switch':auto_switch_enabled(),
+                                            'fallback_models':list(fallback_candidates(os.getenv('GEMINI_MODEL',DEFAULT_MODEL)))})
             if not self._session():
                 return
             if self.account and path=='/api/runs':
