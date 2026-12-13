@@ -162,6 +162,17 @@
     }
     return {...next,guides};
   }
+  const isScreenClick=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y)<5;
+  // Compute a new selection from hits, keeping additive selection an explicit Shift gesture.
+  function selectionAfterHit(current,hits,shift,click){
+    const next={notes:new Set(current.notes),ink:new Set(current.ink)};
+    const already=click&&(['notes','ink'].some(k=>[...hits[k]].some(id=>next[k].has(id))));
+    if(!shift){next.notes.clear();next.ink.clear();if(already)return next}
+    for(const k of ['notes','ink'])for(const id of hits[k]){
+      if(shift&&next[k].has(id))next[k].delete(id);else next[k].add(id);
+    }
+    return next;
+  }
   const brushWidth=(screenWidth,zoom)=>screenWidth/clampZoom(zoom);
-  return {selectionRect,brushWidth,clampZoom, worldAt, screenAt, zoomAt, centerOn, pan, centerOf, fitZoom, freePlacement, strokeHitsSweep, strokeIntersectsRect,strokeBounds,extent,shapePoints,strokeIntersectsPolygon,rectIntersectsPolygon,clipStroke,snapPosition};
+  return {isScreenClick,selectionAfterHit,selectionRect,brushWidth,clampZoom, worldAt, screenAt, zoomAt, centerOn, pan, centerOf, fitZoom, freePlacement, strokeHitsSweep, strokeIntersectsRect,strokeBounds,extent,shapePoints,strokeIntersectsPolygon,rectIntersectsPolygon,clipStroke,snapPosition};
 });

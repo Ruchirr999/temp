@@ -100,3 +100,19 @@ test('arrowheads remain visibly consistent at different drawing scales', () => {
     assert.ok(Math.abs(Math.hypot(points[2][0]-points[1][0],points[2][1]-points[1][1])*zoom-24)<1e-8);
   }
 });
+
+test('ordinary clicks replace or clear selection, while shift toggles individual notes and ink', () => {
+  const current={notes:new Set(['a','b']),ink:new Set(['s'])};
+  const empty={notes:new Set(),ink:new Set()};
+  assert.deepEqual(camera.selectionAfterHit(current,empty,false,true),empty);
+  assert.deepEqual(camera.selectionAfterHit(current,{notes:new Set(['a']),ink:new Set()},false,true),empty);
+  assert.deepEqual(camera.selectionAfterHit(current,{notes:new Set(['c']),ink:new Set()},false,true),{notes:new Set(['c']),ink:new Set()});
+  assert.deepEqual(camera.selectionAfterHit(current,{notes:new Set(['a']),ink:new Set(['t'])},true,true),{notes:new Set(['b']),ink:new Set(['s','t'])});
+  assert.deepEqual(camera.selectionAfterHit(current,{notes:new Set(['a']),ink:new Set()},false,false),{notes:new Set(['a']),ink:new Set()});
+  assert.equal(current.notes.size,2);
+});
+
+test('pointer click threshold is measured in screen pixels, ignoring tiny jitter', () => {
+  assert.equal(camera.isScreenClick({x:100,y:100},{x:102,y:103}),true);
+  assert.equal(camera.isScreenClick({x:100,y:100},{x:104,y:103}),false);
+});
